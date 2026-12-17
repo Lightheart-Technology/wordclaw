@@ -320,7 +320,7 @@ export const siteData: Record<Locale, SiteContent> = {
         },
       ],
       contactCta: 'Request capability overview',
-      copyright: 'Copyright {year} Lightheart Tech. All rights reserved.',
+      copyright: 'Copyright {year} Lightheart Holding BV. All rights reserved.',
       legalNotice:
         'This demo is based on the local lightheart.tech source and adapted to test how far WordClaw can carry a site with the same content patterns.',
     },
@@ -1025,7 +1025,7 @@ export const siteData: Record<Locale, SiteContent> = {
         },
       ],
       contactCta: 'Vraag een capability-overzicht aan',
-      copyright: 'Copyright {year} Lightheart Tech. Alle rechten voorbehouden.',
+      copyright: 'Copyright {year} Lightheart Holding BV. Alle rechten voorbehouden.',
       legalNotice:
         'Deze demo is gebaseerd op de lokale lightheart.tech-broncode en aangepast om te testen hoe ver WordClaw een site met dezelfde contentpatronen kan dragen.',
     },

@@ -123,4 +123,4 @@ Live verification helpers now live under `scripts/verification/` and are exposed
 
 ## License
 
-[MIT](LICENSE)
+Copyright © 2026 Lightheart Holding BV. Licensed under the [MIT License](LICENSE).

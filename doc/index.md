@@ -13,7 +13,7 @@ hero:
       link: /reference/current-state
     - theme: alt
       text: View on GitHub
-      link: https://github.com/dligthart/wordclaw
+      link: https://github.com/Lightheart-Technology/wordclaw
 features:
   - title: Discover Before You Mutate
     details: Inspect `capabilities`, `deployment-status`, actor identity, workspace context, and task recipes before an agent chooses a write path.

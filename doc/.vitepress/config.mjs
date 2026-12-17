@@ -7,6 +7,7 @@ export default withMermaid(defineConfig({
     outDir: ".vitepress/dist/docs",
     description: "Documentation for the WordClaw governed content runtime for AI agents and human supervisors",
     themeConfig: {
+        footer: { copyright: "Copyright © 2026 Lightheart Holding BV" },
         nav: [
             { text: 'Home', link: '/' },
             { text: 'Current State', link: '/reference/current-state' },
@@ -124,7 +125,7 @@ export default withMermaid(defineConfig({
             }
         ],
         socialLinks: [
-            { icon: 'github', link: 'https://github.com/dligthart/wordclaw' }
+            { icon: 'github', link: 'https://github.com/Lightheart-Technology/wordclaw' }
         ]
     }
 }))

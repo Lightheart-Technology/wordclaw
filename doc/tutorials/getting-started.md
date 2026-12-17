@@ -18,7 +18,7 @@ Before you start, it helps to know which parts of WordClaw are stable versus sti
 1. **Clone the repository**
 
    ```bash
-   git clone git@github.com:dligthart/wordclaw.git
+   git clone git@github.com:Lightheart-Technology/wordclaw.git
    cd wordclaw
    ```
 

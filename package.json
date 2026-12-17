@@ -39,16 +39,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dligthart/wordclaw.git"
+    "url": "git+https://github.com/Lightheart-Technology/wordclaw.git"
   },
   "keywords": [],
-  "author": "",
+  "author": "Lightheart Holding BV",
   "license": "MIT",
   "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/dligthart/wordclaw/issues"
+    "url": "https://github.com/Lightheart-Technology/wordclaw/issues"
   },
-  "homepage": "https://github.com/dligthart/wordclaw#readme",
+  "homepage": "https://github.com/Lightheart-Technology/wordclaw#readme",
   "dependencies": {
     "@fastify/cookie": "^11.0.2",
     "@fastify/cors": "^11.2.0",
