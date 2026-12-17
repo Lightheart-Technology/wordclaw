@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { buildDiffEntries, type DiffEntry } from "$lib/revision-diff";
+    import RevisionValue from "$lib/components/RevisionValue.svelte";
     import { fetchApi, ApiError } from "$lib/api";
     import { formatDate, formatDateTime, formatStatusLabel, resolveStatusBadgeVariant, formatRelativeDate, humanizeFieldName } from "$lib/format";
     import { onMount, tick } from "svelte";
@@ -149,12 +151,6 @@
     type ItemSortDir = "asc" | "desc";
     type FieldFilterOperator = "eq" | "contains" | "gte" | "lte";
 
-    type DiffEntry = {
-        key: string;
-        before: string;
-        after: string;
-        change: "added" | "removed" | "changed";
-    };
 
     type SchemaPreviewLine = {
         label: string;
@@ -403,20 +399,6 @@
 
     // truncate is now imported from $lib/content-label
 
-    function stringifyPreview(value: unknown, max = 80): string {
-        if (value === null) return "null";
-        if (value === undefined) return "—";
-        if (typeof value === "string") return truncate(value, max);
-        if (typeof value === "number" || typeof value === "boolean") {
-            return String(value);
-        }
-
-        try {
-            return truncate(JSON.stringify(value) ?? "", max);
-        } catch {
-            return truncate(String(value), max);
-        }
-    }
 
     // pickFirstString is now imported from $lib/content-label
 
@@ -1117,79 +1099,6 @@
         }
     }
 
-    function flattenValue(
-        value: unknown,
-        prefix = "",
-        output = new Map<string, string>(),
-    ): Map<string, string> {
-        if (Array.isArray(value)) {
-            output.set(prefix || "(root)", stringifyPreview(value, 120));
-            return output;
-        }
-
-        if (value && typeof value === "object") {
-            const entries = Object.entries(value as Record<string, unknown>);
-
-            if (entries.length === 0) {
-                output.set(prefix || "(root)", "{}");
-                return output;
-            }
-
-            for (const [key, child] of entries) {
-                const nextPrefix = prefix ? `${prefix}.${key}` : key;
-                flattenValue(child, nextPrefix, output);
-            }
-
-            return output;
-        }
-
-        output.set(prefix || "(root)", stringifyPreview(value, 120));
-        return output;
-    }
-
-    function buildDiffEntries(
-        currentPayload: unknown,
-        targetPayload: unknown,
-        currentStatus?: string,
-        targetStatus?: string,
-    ): DiffEntry[] {
-        const current = flattenValue(deepParseJson(currentPayload));
-        const target = flattenValue(deepParseJson(targetPayload));
-        const keys = new Set([...current.keys(), ...target.keys()]);
-        const entries: DiffEntry[] = [];
-
-        if (currentStatus && targetStatus && currentStatus !== targetStatus) {
-            entries.push({
-                key: "status",
-                before: currentStatus,
-                after: targetStatus,
-                change: "changed",
-            });
-        }
-
-        for (const key of Array.from(keys).sort()) {
-            const before = current.get(key);
-            const after = target.get(key);
-
-            if (before === after) {
-                continue;
-            }
-
-            entries.push({
-                key,
-                before: before ?? "—",
-                after: after ?? "—",
-                change:
-                    before === undefined
-                        ? "added"
-                        : after === undefined
-                          ? "removed"
-                          : "changed",
-            });
-        }
-
-        return entries;
-    }
 
     function formatDiffSummary(entries: DiffEntry[], maxItems = 4): string {
         if (entries.length === 0) {
@@ -1227,6 +1136,7 @@
     async function rollbackToVersion(version: number) {
         if (!selectedItem) return;
 
+        const { id: currentItemId, version: expectedVersion } = selectedItem;
         const targetVersion =
             versions.find((candidate) => candidate.version === version) ?? null;
         const rollbackExplanation = buildRollbackExplanation(
@@ -1258,12 +1168,11 @@
             confirmIntent: "danger",
             onConfirm: async () => {
                 rollingBack = true;
-                const currentItemId = selectedItem!.id;
 
                 try {
                     await fetchApi(`/content-items/${currentItemId}/rollback`, {
                         method: "POST",
-                        body: JSON.stringify({ version }),
+                        body: JSON.stringify({ version, expectedVersion }),
                     });
 
                     const refreshedItems = await loadItems(
@@ -2379,7 +2288,7 @@
                                                         <p
                                                             class="mt-1 break-words font-mono text-slate-700 dark:text-slate-200"
                                                         >
-                                                            {entry.before}
+                                                            <RevisionValue preview={entry.before} full={entry.fullBefore} />
                                                         </p>
                                                     </div>
                                                     <div
@@ -2393,7 +2302,7 @@
                                                         <p
                                                             class="mt-1 break-words font-mono text-slate-700 dark:text-slate-200"
                                                         >
-                                                            {entry.after}
+                                                            <RevisionValue preview={entry.after} full={entry.fullAfter} />
                                                         </p>
                                                     </div>
                                                 </div>

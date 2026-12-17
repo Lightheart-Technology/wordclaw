@@ -1,9 +1,10 @@
 <script lang="ts">
+    import { buildDiffEntries, type DiffEntry } from "$lib/revision-diff";
+    import RevisionValue from "$lib/components/RevisionValue.svelte";
     import { fetchApi, ApiError } from "$lib/api";
     import { formatStatusLabel, resolveStatusBadgeVariant, formatRelativeDate, formatDateTime } from "$lib/format";
     import { onMount } from "svelte";
     import { feedbackStore } from "$lib/ui-feedback.svelte";
-    import { deepParseJson } from "$lib/utils";
     import {
         resolveContentLabel,
         resolveContentSubtitle,
@@ -14,7 +15,6 @@
         resolveContentTaskSummary,
         parseStructuredData,
         pickFirstString,
-        truncate,
     } from "$lib/content-label";
     import ErrorBanner from "$lib/components/ErrorBanner.svelte";
     import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
@@ -127,12 +127,6 @@
         createdAt: string;
     };
 
-    type DiffEntry = {
-        key: string;
-        before: string;
-        after: string;
-        change: "added" | "removed" | "changed";
-    };
 
     // Label / summary field lists are now in $lib/content-label.ts
     const AI_REVISION_COMMENT_PREFIX = "AI revision requested: ";
@@ -215,96 +209,7 @@
         )}. Approval applies ${formatStatusLabel(transition.toState)}.`;
     }
 
-    function stringifyPreview(value: unknown, max = 80): string {
-        if (value === null) return "null";
-        if (value === undefined) return "—";
-        if (typeof value === "string") return truncate(value, max);
-        if (typeof value === "number" || typeof value === "boolean") {
-            return String(value);
-        }
 
-        try {
-            return truncate(JSON.stringify(value) ?? "", max);
-        } catch {
-            return truncate(String(value), max);
-        }
-    }
-
-    function flattenValue(
-        value: unknown,
-        prefix = "",
-        output = new Map<string, string>(),
-    ): Map<string, string> {
-        if (Array.isArray(value)) {
-            output.set(prefix || "(root)", stringifyPreview(value, 120));
-            return output;
-        }
-
-        if (value && typeof value === "object") {
-            const entries = Object.entries(value as Record<string, unknown>);
-            if (entries.length === 0) {
-                output.set(prefix || "(root)", "{}");
-                return output;
-            }
-
-            for (const [key, child] of entries) {
-                const nextPrefix = prefix ? `${prefix}.${key}` : key;
-                flattenValue(child, nextPrefix, output);
-            }
-
-            return output;
-        }
-
-        output.set(prefix || "(root)", stringifyPreview(value, 120));
-        return output;
-    }
-
-    function buildDiffEntries(
-        previousPayload: unknown,
-        currentPayload: unknown,
-        previousStatus?: string,
-        currentStatus?: string,
-    ): DiffEntry[] {
-        const previous = flattenValue(deepParseJson(previousPayload));
-        const current = flattenValue(deepParseJson(currentPayload));
-        const keys = new Set([...previous.keys(), ...current.keys()]);
-        const entries: DiffEntry[] = [];
-
-        if (
-            previousStatus &&
-            currentStatus &&
-            previousStatus !== currentStatus
-        ) {
-            entries.push({
-                key: "status",
-                before: previousStatus,
-                after: currentStatus,
-                change: "changed",
-            });
-        }
-
-        for (const key of Array.from(keys).sort()) {
-            const before = previous.get(key);
-            const after = current.get(key);
-            if (before === after) {
-                continue;
-            }
-
-            entries.push({
-                key,
-                before: before ?? "—",
-                after: after ?? "—",
-                change:
-                    before === undefined
-                        ? "added"
-                        : after === undefined
-                          ? "removed"
-                          : "changed",
-            });
-        }
-
-        return entries;
-    }
 
     function resolveDiffBadgeVariant(
         change: DiffEntry["change"],
@@ -1328,13 +1233,13 @@
                                                                 class="px-3 py-2 whitespace-pre-wrap break-words text-xs text-slate-500 dark:text-slate-400 bg-red-50/40 dark:bg-red-950/10 border-b sm:border-b-0 border-slate-200 dark:border-slate-700"
                                                             >
                                                                 <span class="sm:hidden font-semibold text-[0.6rem] uppercase tracking-wider text-slate-400 dark:text-slate-500 block mb-0.5">Before</span>
-                                                                {entry.before}
+                                                                <RevisionValue preview={entry.before} full={entry.fullBefore} />
                                                             </div>
                                                             <div
                                                                 class="px-3 py-2 whitespace-pre-wrap break-words text-xs text-emerald-800 dark:text-emerald-200 bg-emerald-50/40 dark:bg-emerald-950/10"
                                                             >
                                                                 <span class="sm:hidden font-semibold text-[0.6rem] uppercase tracking-wider text-emerald-600 dark:text-emerald-400 block mb-0.5">After</span>
-                                                                {entry.after}
+                                                                <RevisionValue preview={entry.after} full={entry.fullAfter} />
                                                             </div>
                                                         </div>
                                                     </div>
