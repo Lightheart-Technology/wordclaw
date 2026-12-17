@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@lightheart/ui/tailwind.css";
 @custom-variant dark (&:where(.dark, .dark *));
 @plugin "flowbite/plugin";
 @source "../../node_modules/flowbite-svelte";

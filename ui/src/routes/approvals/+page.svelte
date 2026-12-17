@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { buildDiffEntries, type DiffEntry } from "$lib/revision-diff";
+    import { buildDiffEntries, type DiffEntry } from "@lightheart/revisions";
     import RevisionValue from "$lib/components/RevisionValue.svelte";
     import { fetchApi, ApiError } from "$lib/api";
     import { formatStatusLabel, resolveStatusBadgeVariant, formatRelativeDate, formatDateTime } from "$lib/format";
@@ -16,15 +16,17 @@
         parseStructuredData,
         pickFirstString,
     } from "$lib/content-label";
-    import ErrorBanner from "$lib/components/ErrorBanner.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
+    import {
+        Badge,
+        Button,
+        ErrorBanner,
+        LoadingSpinner,
+        Surface,
+        Textarea,
+    } from "@lightheart/ui/svelte";
     import JsonCodeBlock from "$lib/components/JsonCodeBlock.svelte";
     import ActorIdentity from "$lib/components/ActorIdentity.svelte";
     import ContentPreviewModal from "$lib/components/ContentPreviewModal.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
-    import Textarea from "$lib/components/ui/Textarea.svelte";
     import {
         Icon,
         ArrowPath,

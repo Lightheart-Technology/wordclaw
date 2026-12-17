@@ -7,12 +7,10 @@
     import { auth, checkAuth, logout } from "$lib/auth.svelte";
     import { fetchApi } from "$lib/api";
     import { reloadCurrentPage } from "$lib/browser-navigation";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
+    import { Badge, Button, LoadingSpinner } from "@lightheart/ui/svelte";
     import DomainDropdown from "$lib/components/DomainDropdown.svelte";
     import Toast from "$lib/components/Toast.svelte";
     import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
     import { initializeTheme, toggleTheme, type ThemeMode } from "$lib/theme";
     import { Icon } from "svelte-hero-icons";
     import {

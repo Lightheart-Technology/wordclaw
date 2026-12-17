@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
-import ErrorBanner from "./ErrorBanner.svelte";
+import { ErrorBanner } from "@lightheart/ui/svelte";
 
 describe("ErrorBanner", () => {
     it("renders a title and error message from an Error object", () => {

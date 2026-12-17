@@ -3,12 +3,7 @@
     import { humanizeFieldName } from "$lib/format";
     import { onMount } from "svelte";
     import { feedbackStore } from "$lib/ui-feedback.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Input from "$lib/components/ui/Input.svelte";
-    import Select from "$lib/components/ui/Select.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
-    import Textarea from "$lib/components/ui/Textarea.svelte";
+    import { Button, Input, LoadingSpinner, Select, Surface, Textarea } from "@lightheart/ui/svelte";
     import {
         Icon,
         Plus,

@@ -56,7 +56,7 @@ Asset and item usage scans read at most 250 candidate rows per page in a consist
 | --- | --- | --- |
 | Snapshot and version check | `src/services/content-revisions.ts` | Content service, workflows, lifecycle, scheduled transitions. See `revisions.test.ts`. |
 | Input checks, workflow, audit and indexing | `src/services/content-commands.ts` | REST, GraphQL and MCP updates and batch writes. See `content-commands.test.ts`. |
-| Compare complete values before shortening previews | `ui/src/lib/revision-diff.ts` and `RevisionValue.svelte` | Approvals and content restore. See `revision-diff.test.ts`. |
+| Compare complete values before shortening previews | [`@lightheart/revisions`](https://www.npmjs.com/package/@lightheart/revisions) and `RevisionValue.svelte` | Approvals and content restore. See `revision-diff.test.ts`. |
 | Job ownership and recovery | `src/services/job-claims.ts` | Drafts, webhooks and status changes. See `recovery.test.ts` and `jobs.worker.test.ts`. |
 
 For a new adapter, authorize the caller first. Supply the trusted domain, actor and request ID to the shared command. Map errors at the adapter boundary. Keep database transactions out of network calls. For a new comparison screen, pass the old value first and the proposed value second.

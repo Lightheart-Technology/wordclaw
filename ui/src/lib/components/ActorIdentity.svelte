@@ -1,5 +1,5 @@
 <script lang="ts">
-    import Badge from "$lib/components/ui/Badge.svelte";
+    import { Badge } from "@lightheart/ui/svelte";
     import {
         actorVariant,
         resolveActorIdentity,

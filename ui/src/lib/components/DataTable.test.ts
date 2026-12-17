@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
-import DataTable from "./DataTable.svelte";
+import { DataTable } from "@lightheart/ui/svelte";
 
 describe("DataTable", () => {
     const columns = [

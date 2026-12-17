@@ -1,9 +1,7 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { fetchApi } from "$lib/api";
-    import DataTable from "$lib/components/DataTable.svelte";
-    import ErrorBanner from "$lib/components/ErrorBanner.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
+    import { DataTable, ErrorBanner, LoadingSpinner } from "@lightheart/ui/svelte";
     import JsonCodeBlock from "$lib/components/JsonCodeBlock.svelte";
     import ActorIdentity from "$lib/components/ActorIdentity.svelte";
     import { deepParseJson } from "$lib/utils";

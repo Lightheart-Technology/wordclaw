@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { buildDiffEntries, type DiffEntry } from "$lib/revision-diff";
+    import { buildDiffEntries, type DiffEntry } from "@lightheart/revisions";
     import RevisionPicker from "$lib/components/RevisionPicker.svelte";
     import RevisionValue from "$lib/components/RevisionValue.svelte";
     import { fetchApi, ApiError } from "$lib/api";
@@ -18,17 +18,22 @@
         pickFirstString,
         truncate,
     } from "$lib/content-label";
-    import ErrorBanner from "$lib/components/ErrorBanner.svelte";
+    import {
+        Badge,
+        Button,
+        DataTable,
+        EmptyState,
+        ErrorBanner,
+        Input,
+        LoadingSpinner,
+        PaginationFooter,
+        SectionHeader,
+        Select,
+        Surface,
+    } from "@lightheart/ui/svelte";
     import ContentPreviewModal from "$lib/components/ContentPreviewModal.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
     import JsonCodeBlock from "$lib/components/JsonCodeBlock.svelte";
-    import DataTable from "$lib/components/DataTable.svelte";
     import ActorIdentity from "$lib/components/ActorIdentity.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Input from "$lib/components/ui/Input.svelte";
-    import Select from "$lib/components/ui/Select.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
     import { Icon, ArrowPath, ChevronLeft, XMark, Eye } from "svelte-hero-icons";
 
     type ContentTypeStats = {
@@ -1483,18 +1488,10 @@
             </Surface>
 
             <Surface class="overflow-hidden p-0">
-                <div
-                    class="border-b border-slate-200/80 bg-slate-50/80 px-4 py-3 dark:border-slate-700 dark:bg-slate-900/30"
-                >
-                    <p
-                        class="text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400"
-                    >
-                        Recently active schemas
-                    </p>
-                    <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                        Jump into models with recent activity.
-                    </p>
-                </div>
+                <SectionHeader
+                    title="Recently active schemas"
+                    description="Jump into models with recent activity."
+                />
 
                 <div class="p-4">
                     {#if loading}
@@ -1502,11 +1499,7 @@
                             <LoadingSpinner size="md" />
                         </div>
                     {:else if highlightedSchemas.length === 0}
-                        <div
-                            class="rounded-2xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400"
-                        >
-                            No content schemas are available yet.
-                        </div>
+                        <EmptyState message="No content schemas are available yet." />
                     {:else}
                         <ul class="space-y-2">
                             {#each highlightedSchemas as type}
@@ -3148,32 +3141,15 @@
                         {/if}
                     </div>
 
-                    <div
-                        class="flex items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm dark:border-slate-700"
-                    >
-                        <p class="text-slate-600 dark:text-slate-300">
-                            Showing {currentRangeStart}-{currentRangeEnd} of {itemsMeta.total}
-                        </p>
-                        <div class="flex items-center gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onclick={goToPrevPage}
-                                disabled={itemsMeta.offset === 0 ||
-                                    loadingItems}
-                            >
-                                Previous
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onclick={goToNextPage}
-                                disabled={!itemsMeta.hasMore || loadingItems}
-                            >
-                                Next
-                            </Button>
-                        </div>
-                    </div>
+                    <PaginationFooter
+                        start={currentRangeStart}
+                        end={currentRangeEnd}
+                        total={itemsMeta.total}
+                        hasPrev={itemsMeta.offset > 0 && !loadingItems}
+                        hasNext={itemsMeta.hasMore && !loadingItems}
+                        onPrev={goToPrevPage}
+                        onNext={goToNextPage}
+                    />
                 </Surface>
             </section>
 
@@ -3549,11 +3525,7 @@
                         </label>
                     {/each}
                     {#if schemaPickerTypes.length === 0}
-                        <div
-                            class="rounded-2xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400"
-                        >
-                            No schemas match “{schemaPickerSearch.trim()}”.
-                        </div>
+                        <EmptyState message={`No schemas match “${schemaPickerSearch.trim()}”.`} />
                     {/if}
                 </div>
             </div>
