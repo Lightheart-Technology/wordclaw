@@ -3,6 +3,7 @@
     import { formatDateTime, formatRelativeTime } from "$lib/format";
     import { onMount } from "svelte";
     import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
+    import StudioUsage from "$lib/components/StudioUsage.svelte";
     import ErrorBanner from "$lib/components/ErrorBanner.svelte";
     import ActionBadge from "$lib/components/ActionBadge.svelte";
     import ActorIdentity from "$lib/components/ActorIdentity.svelte";
@@ -153,6 +154,7 @@
         />
     {:else if data}
         <div class="space-y-6">
+            <StudioUsage />
             <!-- Alerts -->
             {#if data.alerts && data.alerts.length > 0}
                 <div class="space-y-2">

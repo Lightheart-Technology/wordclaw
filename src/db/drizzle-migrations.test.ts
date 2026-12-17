@@ -58,18 +58,19 @@ describe('drizzle migration helpers', () => {
         );
     });
 
-    it('lists repo SQL migration tags including the latest tenant AI migrations', () => {
+    it('lists the tenant AI, feedback and studio migrations', () => {
         const tags = listDrizzleSqlMigrationTags(getDefaultMigrationsFolder());
 
         expect(tags).toContain('0034_ai_provider_configs');
         expect(tags).toContain('0035_workforce_agents');
         expect(tags).toContain('0036_external_feedback_events');
+        expect(tags).toContain('0037_studio');
     });
 
-    it('loads repo migrations through the latest journaled tenant AI migrations', () => {
+    it('loads repo migrations through the studio migration', () => {
         const repoMigrations = readDrizzleMigrations(getDefaultMigrationsFolder());
 
-        expect(repoMigrations.at(-1)?.tag).toBe('0036_external_feedback_events');
+        expect(repoMigrations.at(-1)?.tag).toBe('0037_studio');
     });
 
     it('formats baseline guidance with the latest tag by default', () => {

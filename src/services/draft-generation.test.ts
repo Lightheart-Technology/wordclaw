@@ -354,13 +354,15 @@ describe('draft generation service', () => {
         }]);
         mocks.responsesCreateMock.mockResolvedValue({
             id: 'resp_rag',
+            model: 'model-snapshot-1',
             output_text: JSON.stringify({
                 title: 'Model generated title',
                 summary: 'Generated summary',
             }),
         });
 
-        await generateDraftData(buildInput({
+        const generated = await generateDraftData(buildInput({
+            captureProvenance: true,
             workforceAgent: {
                 id: 2,
                 slug: 'proposal-writer',
@@ -373,6 +375,9 @@ describe('draft generation service', () => {
             },
         }));
 
+        expect(generated.provider.reportedModel).toBe('model-snapshot-1');
+        expect(generated.provenance?.context).toEqual([{ contentItemId: 42, chunkSha256: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
+        expect(JSON.stringify(generated.provenance)).not.toContain('Acme');
         expect(mocks.searchSemanticKnowledgeMock).toHaveBeenCalledWith(
             1,
             expect.stringContaining('Workforce agent: Proposal Writer (proposal-writer)'),

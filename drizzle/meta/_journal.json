@@ -260,6 +260,13 @@
       "when": 1775162400000,
       "tag": "0036_external_feedback_events",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797481200000,
+      "tag": "0037_studio",
+      "breakpoints": true
     }
   ]
 }

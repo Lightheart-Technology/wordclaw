@@ -660,6 +660,7 @@ async function runDraftGenerationJob(domainId: number, payload: DraftGenerationJ
     );
 
     const generation = await generateDraftData({
+        captureProvenance: true,
         domainId,
         formId: payload.formId,
         formSlug: payload.formSlug,
@@ -699,6 +700,8 @@ async function runDraftGenerationJob(domainId: number, payload: DraftGenerationJ
 
     await logAudit(domainId, 'create', 'content_item', created.id, {
         source: 'draft_generation_job',
+        provenance: generation.provenance,
+        contentVersion: created.version,
         formId: payload.formId,
         formSlug: payload.formSlug,
         intakeContentItemId: payload.intakeContentItemId,

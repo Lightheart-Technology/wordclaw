@@ -19,6 +19,7 @@ export default withMermaid(defineConfig({
                 text: 'Tutorials',
                 items: [
                     { text: 'Getting Started', link: '/tutorials/getting-started' },
+                    { text: 'Studio', link: '/guides/studio' },
                     { text: 'Build Governed Workflows', link: '/tutorials/build-governed-workflow' },
                     { text: 'Monetize L402 APIs', link: '/tutorials/monetize-l402' }
                 ]

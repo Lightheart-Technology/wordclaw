@@ -21,6 +21,8 @@ For active product direction, see the [roadmap](doc/reference/roadmap.md) and [R
 
 ## What It Includes
 
+- [Studio](doc/guides/studio.md) for versioned brand profiles, prompts, presets, usage limits, document synchronization and temporary sharing.
+
 - Structured content with JSON Schema validation, globals, localization, versioning, rollback, and published-vs-working-copy reads.
 - Governance primitives such as workflows, dry-run mutation paths, audit logs, idempotency, and tenant isolation.
 - Schema-aware assets, reusable forms, background jobs, preview tokens, and reverse-reference inspection.

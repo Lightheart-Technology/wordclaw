@@ -67,7 +67,9 @@ const plugin: FastifyPluginAsync<IdempotencyOptions> = async (server, options) =
 
     server.addHook('onRequest', async (request, reply) => {
         const method = request.method.toUpperCase();
-        if (!CACHEABLE_METHODS.has(method)) {
+        // Studio uses per-domain optimistic revisions. Never replay a share
+        // capability or a saved document from the global pre-auth cache.
+        if (!CACHEABLE_METHODS.has(method) || request.routeOptions.url?.startsWith('/api/v1/studio/')) {
             return;
         }
 

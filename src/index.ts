@@ -6,6 +6,7 @@ import { agentRunWorker } from './workers/agent-run.worker.js';
 import { jobsWorker } from './workers/jobs.worker.js';
 import { paymentReconciliationWorker } from './workers/payment-reconciliation.js';
 import { buildServer } from './server.js';
+import { pruneStudioAudit } from './services/studio-store.js';
 
 dotenv.config();
 
@@ -26,6 +27,10 @@ const start = async () => {
         accessEventsWorker.start(); // Start the background worker
         paymentReconciliationWorker.start();
         jobsWorker.start();
+        const retention = Number(process.env.STUDIO_AUDIT_RETENTION_DAYS);
+        const sweep = () => pruneStudioAudit(retention).catch(err => server.log.error(err, 'Studio retention failed'));
+        const retentionTimer = retention ? setInterval(sweep, 3600000) : undefined;
+        if (retentionTimer) void sweep();
         if (isExperimentalAgentRunsEnabled()) {
             agentRunWorker.start();
         }
@@ -52,6 +57,7 @@ const start = async () => {
                 accessEventsWorker.stop();
                 paymentReconciliationWorker.stop();
                 jobsWorker.stop();
+                clearInterval(retentionTimer);
                 if (isExperimentalAgentRunsEnabled()) {
                     agentRunWorker.stop();
                 }

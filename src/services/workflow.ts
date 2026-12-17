@@ -1129,6 +1129,7 @@ export class WorkflowService {
         );
 
         const generation = await generateDraftData({
+            captureProvenance: true,
             domainId,
             formId: revisionContext.form.id,
             formSlug: revisionContext.form.slug,
@@ -1192,6 +1193,7 @@ export class WorkflowService {
             updated.id,
             {
                 source: 'workflow_review_ai_revision',
+                provenance: generation.provenance,
                 reviewTaskId: task.id,
                 contentItemId: updated.id,
                 previousContentVersion: revisionContext.generated.version,

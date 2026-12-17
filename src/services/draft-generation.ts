@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { createHash } from 'node:crypto';
 
 import { EmbeddingService } from './embedding.js';
 
@@ -104,6 +105,7 @@ export type DraftGenerationAttachment = {
 };
 
 export type DraftGenerationInput = {
+    captureProvenance?: boolean;
     domainId: number;
     formId: number;
     formSlug: string;
@@ -122,12 +124,21 @@ export type DraftGenerationInput = {
 };
 
 export type DraftGenerationResult = {
+    provenance?: {
+        intakeId: number;
+        intakeSha256: string;
+        schemaSha256: string;
+        instructionsSha256: string;
+        context: Array<{ contentItemId: number; chunkSha256: string }>;
+        outputSha256: string;
+    };
     data: Record<string, unknown>;
     strategy: string;
     provider: {
         type: DraftGenerationProviderConfig['type'];
         model: string | null;
         responseId: string | null;
+        reportedModel?: string;
     };
 };
 
@@ -1031,6 +1042,7 @@ async function generateDraftDataWithOpenAI(
             type: 'openai',
             model,
             responseId: response.id ?? null,
+            ...(response.model ? { reportedModel: response.model } : {}),
         },
     };
 }
@@ -1090,6 +1102,7 @@ async function generateDraftDataWithAnthropic(
 
     const payload = await response.json().catch(() => null) as {
         id?: string;
+        model?: string;
         content?: Array<{ type?: string; name?: string; input?: unknown }>;
     } | null;
     const toolUse = payload?.content?.find((entry) => entry?.type === 'tool_use' && entry?.name === 'submit_draft');
@@ -1108,6 +1121,7 @@ async function generateDraftDataWithAnthropic(
             type: 'anthropic',
             model,
             responseId: normalizeOptionalString(payload?.id) ?? null,
+            ...(payload?.model ? { reportedModel: payload.model } : {}),
         },
     };
 }
@@ -1166,6 +1180,7 @@ async function generateDraftDataWithGemini(
             };
         }>;
         responseId?: string;
+        modelVersion?: string;
     } | null;
     const outputText = payload?.candidates?.[0]?.content?.parts
         ?.map((part) => normalizeOptionalString(part?.text))
@@ -1186,6 +1201,7 @@ async function generateDraftDataWithGemini(
             type: 'gemini',
             model,
             responseId: normalizeOptionalString(payload?.responseId) ?? null,
+            ...(payload?.modelVersion ? { reportedModel: payload.modelVersion } : {}),
         },
     };
 }
@@ -1193,6 +1209,26 @@ async function generateDraftDataWithGemini(
 export async function generateDraftData(input: DraftGenerationInput): Promise<DraftGenerationResult> {
     const deterministicBaseline = buildDeterministicBaselineData(input);
     const semanticContext = await resolveWorkforceSemanticContext(input);
+    const result = await runProvider(input, deterministicBaseline, semanticContext);
+    if (input.captureProvenance) {
+        const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+        result.provenance = {
+            intakeId: input.intakeContentItemId,
+            intakeSha256: hash(JSON.stringify(input.intakeData)),
+            schemaSha256: hash(input.targetContentType.schema),
+            instructionsSha256: hash(JSON.stringify([input.agentSoul, input.revisionPrompt,
+                input.provider.type === 'deterministic' ? null : input.provider.instructions])),
+            context: (semanticContext?.results ?? []).map(row => ({
+                contentItemId: row.contentItemId, chunkSha256: hash(row.textChunk)
+            })),
+            outputSha256: hash(JSON.stringify(result.data))
+        };
+    }
+    return result;
+}
+
+async function runProvider(input: DraftGenerationInput, deterministicBaseline: Record<string, unknown>,
+    semanticContext: DraftGenerationSemanticContext | null): Promise<DraftGenerationResult> {
 
     if (input.provider.type === 'openai') {
         return generateDraftDataWithOpenAI(input, deterministicBaseline, semanticContext);

@@ -1,4 +1,5 @@
 import { FastifyInstance, FastifyRequest } from 'fastify';
+import { studioRoutes } from './studio.js';
 import { Type } from '@sinclair/typebox';
 import { and, asc, desc, eq, gte, ilike, inArray, lte, ne, or, lt, sql } from 'drizzle-orm';
 
@@ -2247,6 +2248,8 @@ export default async function apiRoutes(server: FastifyInstance) {
 
         return undefined;
     });
+
+    server.register(studioRoutes, { prefix: '/v1/studio' });
 
     server.get('/capabilities', {
         schema: {
