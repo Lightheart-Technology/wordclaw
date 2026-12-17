@@ -1,3 +1,17 @@
+# [1.55.0](https://github.com/Lightheart-Technology/wordclaw/compare/v1.54.2...v1.55.0) (2026-12-17)
+
+
+### Bug Fixes
+
+* **content:** unify version checks, restores and recoverable submission jobs ([3681003](https://github.com/Lightheart-Technology/wordclaw/commit/36810030e8dc8ed5393e11bfc28d68c52530d213))
+* **ui:** compare full revisions and guard restores against stale previews ([200f285](https://github.com/Lightheart-Technology/wordclaw/commit/200f285808044f69782c2371da018addd61d3881))
+* **ui:** sync revision selection and report confirmation failures once ([828dfaa](https://github.com/Lightheart-Technology/wordclaw/commit/828dfaa31fe3b97b909af344f9e7032b2cbd6b46))
+
+
+### Features
+
+* **studio:** add tenant-scoped brand templates, metering, sync and document delivery ([8ea1f3a](https://github.com/Lightheart-Technology/wordclaw/commit/8ea1f3ac52836cf1c6e46aad60a1f580620a96e8))
+
 ## [1.54.2](https://github.com/dligthart/wordclaw/compare/v1.54.1...v1.54.2) (2026-04-06)
 
 
