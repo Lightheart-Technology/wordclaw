@@ -21,6 +21,7 @@ For active product direction, see the [roadmap](doc/reference/roadmap.md) and [R
 
 ## What It Includes
 
+- [Content reliability](doc/guides/content-reliability.md) covers version checks, submission retries, worker recovery and the database upgrade.
 - [Studio](doc/guides/studio.md) for versioned brand profiles, prompts, presets, usage limits, document synchronization and temporary sharing.
 
 - Structured content with JSON Schema validation, globals, localization, versioning, rollback, and published-vs-working-copy reads.
