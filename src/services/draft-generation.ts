@@ -1,3 +1,4 @@
+import { formatSemanticContextForPrompt } from '@lightheart/retrieval';
 import OpenAI from 'openai';
 import { createHash } from 'node:crypto';
 
@@ -698,16 +699,6 @@ function buildOpenAiInstructions(
     }
 
     return baseInstructions.join('\n');
-}
-
-function formatSemanticContextForPrompt(semanticContext: DraftGenerationSemanticContext): string {
-    return [
-        `Semantic search query: ${semanticContext.query}`,
-        ...semanticContext.results.map((result, index) => [
-            `${index + 1}. contentItemId=${result.contentItemId}, contentType=${result.contentTypeSlug}, similarity=${result.similarity.toFixed(4)}`,
-            result.textChunk,
-        ].join('\n')),
-    ].join('\n\n');
 }
 
 function buildOpenAiInputText(

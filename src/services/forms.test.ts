@@ -381,7 +381,7 @@ describe('forms service', () => {
             }))
             .mockImplementationOnce(() => ({
                 from: () => ({
-                    where: vi.fn().mockResolvedValue([{ id: 7 }]),
+                    where: vi.fn().mockResolvedValue([{ id: 7, domainId: 1, status: 'active' }]),
                 }),
             }));
 

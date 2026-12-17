@@ -1,7 +1,7 @@
+import { signWebhookPayload as signWebhookBody } from '@lightheart/integrations';
+import { computeRetryRunAt } from '@lightheart/workflow';
 import { revise, insertItem } from './content-revisions.js';
 import { finishClaim, ownsClaim, recoverInterruptedJobs, renewClaim } from './job-claims.js';
-import crypto from 'node:crypto';
-
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
 
 import { db, type Transaction, type Writer } from '../db/index.js';
@@ -113,15 +113,6 @@ const INLINE_IMAGE_ATTACHMENT_MAX_BYTES = 8 * 1024 * 1024;
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function signWebhookBody(secret: string, body: string): string {
-    return crypto.createHmac('sha256', secret).update(body).digest('hex');
-}
-
-function computeRetryRunAt(attempts: number): Date {
-    const backoffMs = Math.min(5 * 60 * 1000, 15 * 1000 * (2 ** Math.max(0, attempts - 1)));
-    return new Date(Date.now() + backoffMs);
 }
 
 function normalizeJobQueue(queue: string | undefined, kind: JobKind): string {

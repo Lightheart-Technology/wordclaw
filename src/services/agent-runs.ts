@@ -1,3 +1,8 @@
+import { validationOutcome } from '@lightheart/evaluation';
+import {
+    AgentRunServiceError, isAgentRunStatus, isAgentRunControlAction, resolveAgentRunTransition,
+    type AgentRunStatus, type AgentRunControlAction
+} from '@lightheart/workflow';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import { db } from '../db/index.js';
@@ -9,34 +14,11 @@ import { buildOperationContext } from './policy-adapters.js';
 import { PolicyEngine } from './policy.js';
 import { WorkflowService } from './workflow.js';
 
-export const AGENT_RUN_STATUSES = [
-    'queued',
-    'planning',
-    'waiting_approval',
-    'running',
-    'succeeded',
-    'failed',
-    'cancelled'
-] as const;
-
-export const AGENT_RUN_STEP_STATUSES = [
-    'pending',
-    'executing',
-    'succeeded',
-    'failed',
-    'skipped'
-] as const;
-
-export const AGENT_RUN_CONTROL_ACTIONS = [
-    'approve',
-    'pause',
-    'resume',
-    'cancel'
-] as const;
-
-export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
-export type AgentRunStepStatus = (typeof AGENT_RUN_STEP_STATUSES)[number];
-export type AgentRunControlAction = (typeof AGENT_RUN_CONTROL_ACTIONS)[number];
+export {
+    AGENT_RUN_STATUSES, AGENT_RUN_STEP_STATUSES, AGENT_RUN_CONTROL_ACTIONS, AgentRunServiceError,
+    isAgentRunStatus, isAgentRunControlAction, resolveAgentRunTransition,
+    type AgentRunStatus, type AgentRunStepStatus, type AgentRunControlAction
+} from '@lightheart/workflow';
 
 export type CreateAgentRunInput = {
     goal: string;
@@ -83,16 +65,6 @@ export type AgentRunWithDetails = {
 };
 
 const CONTROL_SETTLEMENT_ACTIONS = ['approve', 'resume'] as const;
-
-export class AgentRunServiceError extends Error {
-    readonly code: string;
-
-    constructor(code: string, message: string) {
-        super(message);
-        this.code = code;
-        this.name = 'AgentRunServiceError';
-    }
-}
 
 function clampLimit(limit?: number, fallback = 50, max = 500): number {
     if (limit === undefined) {
@@ -194,80 +166,6 @@ function isUniqueViolation(error: unknown, constraintName: string): boolean {
     }
 
     return false;
-}
-
-export function isAgentRunStatus(value: string): value is AgentRunStatus {
-    return (AGENT_RUN_STATUSES as readonly string[]).includes(value);
-}
-
-export function isAgentRunControlAction(value: string): value is AgentRunControlAction {
-    return (AGENT_RUN_CONTROL_ACTIONS as readonly string[]).includes(value);
-}
-
-export function resolveAgentRunTransition(
-    currentStatus: AgentRunStatus,
-    action: AgentRunControlAction,
-    hasStarted: boolean
-): AgentRunStatus {
-    if (action === 'approve') {
-        if (currentStatus === 'waiting_approval') {
-            return 'running';
-        }
-        if (currentStatus === 'queued' || currentStatus === 'planning') {
-            return 'running';
-        }
-        if (currentStatus === 'running') {
-            return 'running';
-        }
-        throw new AgentRunServiceError(
-            'AGENT_RUN_INVALID_TRANSITION',
-            `Cannot approve run from status '${currentStatus}'.`
-        );
-    }
-
-    if (action === 'pause') {
-        if (currentStatus === 'queued' || currentStatus === 'planning' || currentStatus === 'running' || currentStatus === 'waiting_approval') {
-            return 'waiting_approval';
-        }
-        throw new AgentRunServiceError(
-            'AGENT_RUN_INVALID_TRANSITION',
-            `Cannot pause run from status '${currentStatus}'.`
-        );
-    }
-
-    if (action === 'resume') {
-        if (currentStatus === 'waiting_approval') {
-            return hasStarted ? 'running' : 'queued';
-        }
-        if (currentStatus === 'queued') {
-            return 'running';
-        }
-        if (currentStatus === 'failed') {
-            return 'queued';
-        }
-        if (currentStatus === 'running') {
-            return currentStatus;
-        }
-        throw new AgentRunServiceError(
-            'AGENT_RUN_INVALID_TRANSITION',
-            `Cannot resume run from status '${currentStatus}'.`
-        );
-    }
-
-    if (action === 'cancel') {
-        if (currentStatus === 'cancelled') {
-            return 'cancelled';
-        }
-        if (currentStatus === 'succeeded' || currentStatus === 'failed') {
-            throw new AgentRunServiceError(
-                'AGENT_RUN_INVALID_TRANSITION',
-                `Cannot cancel run from terminal status '${currentStatus}'.`
-            );
-        }
-        return 'cancelled';
-    }
-
-    throw new AgentRunServiceError('AGENT_RUN_INVALID_ACTION', `Unsupported action '${action}'.`);
 }
 
 export class AgentRunService {
@@ -802,38 +700,9 @@ export class AgentRunService {
             }
 
             const failure = await validateContentDataAgainstSchema(target.schema, target.data, domainId);
-            if (failure) {
-                const failedAt = new Date();
-                await db.update(agentRunSteps)
-                    .set({
-                        status: 'failed',
-                        completedAt: failedAt,
-                        updatedAt: failedAt,
-                        errorMessage: failure.error,
-                        responseSnapshot: {
-                            valid: false,
-                            code: failure.code,
-                            details: failure.context?.details ?? null
-                        }
-                    })
-                    .where(and(eq(agentRunSteps.id, step.id), eq(agentRunSteps.domainId, domainId)));
-                continue;
-            }
-
-            const succeededAt = new Date();
+            const completedAt = new Date();
             await db.update(agentRunSteps)
-                .set({
-                    status: 'succeeded',
-                    completedAt: succeededAt,
-                    updatedAt: succeededAt,
-                    errorMessage: null,
-                    responseSnapshot: {
-                        valid: true,
-                        contentItemId: target.id,
-                        contentTypeId: target.contentTypeId,
-                        itemStatus: target.status
-                    }
-                })
+                .set({ ...validationOutcome(target, failure), completedAt, updatedAt: completedAt })
                 .where(and(eq(agentRunSteps.id, step.id), eq(agentRunSteps.domainId, domainId)));
         }
 

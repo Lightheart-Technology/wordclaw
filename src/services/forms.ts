@@ -1,3 +1,4 @@
+import { normalizeFieldType, type FormFieldType } from '@lightheart/schema-forms';
 import { createHash } from 'node:crypto';
 import { insertItem } from './content-revisions.js';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
@@ -14,7 +15,8 @@ import { WorkflowService } from './workflow.js';
 import { enqueueDraftGenerationJob, enqueueWebhookJob, type JobRecord } from './jobs.js';
 import { isSafeWebhookUrl } from './webhook.js';
 
-export type FormFieldType = 'text' | 'textarea' | 'number' | 'checkbox' | 'select' | 'asset' | 'asset-list';
+export type { FormFieldType } from '@lightheart/schema-forms';
+
 export type FormFieldOption = {
     label?: string;
     value: string;
@@ -151,44 +153,6 @@ function isObject(value: unknown): value is JsonObject {
 
 function nonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value.trim().length > 0;
-}
-
-function normalizeFieldType(propertySchema: JsonObject): FormFieldType | null {
-    if (propertySchema['x-wordclaw-localized'] === true) {
-        return null;
-    }
-
-    if (propertySchema['x-wordclaw-field-kind'] === 'asset') {
-        return 'asset';
-    }
-
-    if (propertySchema['x-wordclaw-field-kind'] === 'asset-list') {
-        return 'asset-list';
-    }
-
-    if (propertySchema['x-wordclaw-field-kind'] !== undefined) {
-        return null;
-    }
-
-    if (Array.isArray(propertySchema.enum) && propertySchema.enum.every((value) => typeof value === 'string')) {
-        return 'select';
-    }
-
-    if (propertySchema['x-wordclaw-ui'] && isObject(propertySchema['x-wordclaw-ui']) && propertySchema['x-wordclaw-ui'].widget === 'textarea') {
-        return 'textarea';
-    }
-
-    switch (propertySchema.type) {
-    case 'string':
-        return 'text';
-    case 'integer':
-    case 'number':
-        return 'number';
-    case 'boolean':
-        return 'checkbox';
-    default:
-        return null;
-    }
 }
 
 function normalizeFieldOptions(value: unknown, path: string): FormFieldOption[] | undefined {
@@ -513,7 +477,7 @@ async function normalizeInput(input: CreateFormDefinitionInput | UpdateFormDefin
             );
         }
 
-        const derivedType = normalizeFieldType(propertySchema);
+        const derivedType = normalizeFieldType(propertySchema, 'x-wordclaw');
         if (!derivedType) {
             throw new FormServiceError(
                 'Form field is not a supported scalar field',

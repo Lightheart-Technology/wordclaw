@@ -1,4 +1,4 @@
-import crypto from 'node:crypto';
+import { serializeWebhookEvents, parseWebhookEvents, shouldDeliver } from '@lightheart/integrations';
 import dns from 'node:dns/promises';
 import { and, eq } from 'drizzle-orm';
 
@@ -56,41 +56,7 @@ type UpdateWebhookInput = {
     active?: boolean;
 };
 
-export function normalizeWebhookEvents(events: string[]): string[] {
-    const normalized = Array.from(
-        new Set(events.map((event) => event.trim()).filter(Boolean))
-    );
-    if (normalized.length === 0) {
-        throw new Error('Webhook events cannot be empty');
-    }
-
-    return normalized;
-}
-
-export function serializeWebhookEvents(events: string[]): string {
-    return normalizeWebhookEvents(events).join('|');
-}
-
-export function parseWebhookEvents(events: string): string[] {
-    return events.split('|').map((event) => event.trim()).filter(Boolean);
-}
-
-export function signWebhookPayload(secret: string, body: string): string {
-    return crypto.createHmac('sha256', secret).update(body).digest('hex');
-}
-
-function shouldDeliver(events: string[], payload: AuditEventPayload): boolean {
-    if (events.includes('*')) {
-        return true;
-    }
-
-    const candidates = [
-        `${payload.entityType}.${payload.action}`,
-        `audit.${payload.action}`
-    ];
-
-    return candidates.some((candidate) => events.includes(candidate));
-}
+export { normalizeWebhookEvents, serializeWebhookEvents, parseWebhookEvents, signWebhookPayload } from '@lightheart/integrations';
 
 export async function emitAuditWebhookEvents(domainId: number, payload: AuditEventPayload): Promise<void> {
     const targets = await db.select().from(webhooks).where(and(eq(webhooks.active, true), eq(webhooks.domainId, domainId)));

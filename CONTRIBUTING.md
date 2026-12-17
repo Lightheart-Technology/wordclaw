@@ -49,3 +49,24 @@ If you discover a security vulnerability within WordClaw, please **DO NOT** open
 
 ---
 *Happy building!*
+
+## Shared backend modules
+
+Use Node.js 22.12 or newer (the container uses Node.js 24). The shared
+`@lightheart/*` backend modules are public MIT packages on npm. A clean checkout
+needs no registry credentials or local copies. Pin exact versions with
+`npm install --save-exact @lightheart/<name>@<version>` and commit both package
+files. Check the registry URL and integrity in the lockfile. Upgrade
+`@lightheart/evaluation` with its matching `@lightheart/content-schema` release.
+
+WordClaw supplies its own `x-wordclaw` schema prefix, scoped Drizzle lookups,
+webhook transport, credentials and authorization. The shared modules provide
+access helpers, validation, forms, audit serialization, content publication,
+cursors, workflow transitions, evaluation, context, integrations and metrics.
+The application owns the migration files, pgvector setup and Drizzle journal.
+The database helper keeps stamping on one locked connection. Never stamp a
+database automatically when baseline checks fail.
+
+Run `npm ci`, `npm run build`, `npm run test:coverage` and `npm run test:integration`
+with an isolated PostgreSQL test database. The integration checks verify transaction
+rollback and the ordered journal hashes against the checked-in migrations.

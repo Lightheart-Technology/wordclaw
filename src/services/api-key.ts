@@ -1,11 +1,11 @@
+import { hashApiKey, serializeScopes } from '@lightheart/access';
 import crypto from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { db } from '../db/index.js';
 import { apiKeys } from '../db/schema.js';
 
-export const ALLOWED_SCOPES = ['content:read', 'content:write', 'audit:read', 'admin'] as const;
-export type ApiScope = typeof ALLOWED_SCOPES[number];
+export { ALLOWED_SCOPES, hashApiKey, normalizeScopes, parseScopes, serializeScopes, type ApiScope } from '@lightheart/access';
 
 export type ApiKeyRecord = typeof apiKeys.$inferSelect;
 
@@ -16,35 +16,6 @@ type CreateApiKeyInput = {
     createdBy?: number | null;
     expiresAt?: Date | null;
 };
-
-export function hashApiKey(rawKey: string): string {
-    return crypto.createHash('sha256').update(rawKey).digest('hex');
-}
-
-export function parseScopes(scopesText: string): Set<string> {
-    return new Set(
-        scopesText
-            .split('|')
-            .map((scope) => scope.trim())
-            .filter(Boolean)
-    );
-}
-
-export function normalizeScopes(scopes: string[]): string[] {
-    const unique = Array.from(
-        new Set(scopes.map((scope) => scope.trim()).filter(Boolean))
-    );
-    const invalid = unique.filter((scope) => !ALLOWED_SCOPES.includes(scope as ApiScope));
-    if (invalid.length > 0) {
-        throw new Error(`Invalid scopes: ${invalid.join(', ')}`);
-    }
-
-    return unique;
-}
-
-export function serializeScopes(scopes: string[]): string {
-    return normalizeScopes(scopes).join('|');
-}
 
 export function generatePlaintextApiKey(): string {
     return `wcak_${crypto.randomBytes(24).toString('hex')}`;

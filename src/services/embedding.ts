@@ -1,3 +1,4 @@
+import { EmbeddingService as SharedEmbedding } from '@lightheart/retrieval';
 import { db } from '../db/index.js';
 import { contentItems, contentItemEmbeddings, contentItemVersions, contentTypes } from '../db/schema.js';
 import { eq, and, asc, inArray } from 'drizzle-orm';
@@ -422,80 +423,8 @@ export class EmbeddingService {
      * Chunk a JSON data payload into distinct semantic text segments.
      * Simple naive chunking for v1.
      */
-    static chunkContent(data: any): string[] {
-        if (!data) return [];
-        const chunks: string[] = [];
-
-        // Flatten object into readable text
-        let flatText = '';
-        let parsedData = data;
-        if (typeof data === 'string') {
-            try { parsedData = JSON.parse(data); } catch (e) { }
-        }
-
-        if (typeof parsedData === 'object' && parsedData !== null) {
-            for (const [key, value] of Object.entries(parsedData)) {
-                // Skip metadata fields that add noise to vectors and search results
-                if (['slug', 'coverImage', 'authorId', 'category', 'readTimeMinutes', 'avatarUrl', 'socialLinks', 'id'].includes(key)) continue;
-
-                if (value && typeof value === 'string') {
-                    flatText += `${value}\n\n`;
-                } else if (value && typeof value !== 'object') {
-                    flatText += `${value}\n\n`;
-                } else if (Array.isArray(value)) {
-                    flatText += `${value.join(', ')}\n\n`;
-                }
-            }
-        } else {
-            flatText = String(parsedData);
-        }
-
-        flatText = flatText.trim();
-        if (!flatText) return [];
-
-        // Chunk on sentence/newline boundaries, falling back to word boundaries
-        const chunkSize = 1000;
-        if (flatText.length <= chunkSize) {
-            chunks.push(flatText);
-        } else {
-            let remaining = flatText;
-            while (remaining.length > 0) {
-                if (remaining.length <= chunkSize) {
-                    chunks.push(remaining);
-                    break;
-                }
-
-                let splitAt = -1;
-                // Try to split at a sentence boundary (.\n or .\s)
-                for (let i = chunkSize; i > chunkSize * 0.5; i--) {
-                    const ch = remaining[i];
-                    if (ch === '\n' || (ch === ' ' && i > 0 && '.!?'.includes(remaining[i - 1]))) {
-                        splitAt = i + 1;
-                        break;
-                    }
-                }
-
-                // Fall back to word boundary
-                if (splitAt === -1) {
-                    for (let i = chunkSize; i > chunkSize * 0.5; i--) {
-                        if (remaining[i] === ' ' || remaining[i] === '\n') {
-                            splitAt = i + 1;
-                            break;
-                        }
-                    }
-                }
-
-                // Last resort: hard split at chunkSize
-                if (splitAt === -1) {
-                    splitAt = chunkSize;
-                }
-
-                chunks.push(remaining.slice(0, splitAt).trimEnd());
-                remaining = remaining.slice(splitAt).trimStart();
-            }
-        }
-
-        return chunks;
+    static chunkContent(data: unknown): string[] {
+        return SharedEmbedding.chunkContent(data);
     }
 
     /**
