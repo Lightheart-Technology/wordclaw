@@ -1,18 +1,21 @@
-# WordClaw
-
 <p align="center">
-    <picture>
-        <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/dligthart/wordclaw/main/doc/images/logos/wordclaw.png">
-        <img src="https://raw.githubusercontent.com/dligthart/wordclaw/main/doc/images/logos/wordclaw.png" alt="WordClaw Logo" width="300">
-    </picture>
+  <a href="https://github.com/Lightheart-Technology"><img src="doc/images/logos/lightheart.svg" width="92" alt="Lightheart Technology"></a>
+</p>
+<h1 align="center">WordClaw</h1>
+<p align="center"><strong>AI agents draft content. Editors decide what goes live.</strong></p>
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="doc/concepts/features.md">Features</a> ·
+  <a href="doc/reference/api-reference.md">API reference</a> ·
+  <a href="https://github.com/Lightheart-Technology/wordclaw/releases">Releases</a>
 </p>
 
-[![Node.js CI](https://github.com/dligthart/wordclaw/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/dligthart/wordclaw/actions/workflows/test.yml)
-[![Coverage CI](https://img.shields.io/github/actions/workflow/status/dligthart/wordclaw/test.yml?branch=main&label=coverage%20ci)](https://github.com/dligthart/wordclaw/actions/workflows/test.yml)
+[![Node.js CI](https://github.com/Lightheart-Technology/wordclaw/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/Lightheart-Technology/wordclaw/actions/workflows/test.yml)
+[![Coverage CI](https://img.shields.io/github/actions/workflow/status/Lightheart-Technology/wordclaw/test.yml?branch=main&label=coverage%20ci)](https://github.com/Lightheart-Technology/wordclaw/actions/workflows/test.yml)
 
-WordClaw is a safe content runtime for AI agents and human supervisors.
+**WordClaw** is a content platform from [Lightheart Technology](https://github.com/Lightheart-Technology). It gives AI agents a structured way to work with content through REST and MCP. Editors can review drafts, compare revisions and approve changes in the supervisor interface.
 
-It combines structured content contracts, review-aware workflows, dry-run safety, auditability, paid-content flows, and agent-native REST/MCP access so autonomous systems can work with content without losing governance.
+For example, a customer submits a project brief. An agent drafts a proposal using the fields your team defined. An editor checks the proposal and requests a revision. The customer can still read the last approved version while the team works on the next one.
 
 For active product direction, see the [roadmap](doc/reference/roadmap.md) and [RFC index](doc/rfc/index.md).
 
@@ -29,7 +32,7 @@ For the fuller capability breakdown, see [Features](doc/concepts/features.md).
 ## Quick Start
 
 ```bash
-git clone https://github.com/dligthart/wordclaw.git
+git clone https://github.com/Lightheart-Technology/wordclaw.git
 cd wordclaw
 npm install
 cp .env.example .env
