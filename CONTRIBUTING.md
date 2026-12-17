@@ -52,11 +52,12 @@ If you discover a security vulnerability within WordClaw, please **DO NOT** open
 
 ## Shared backend modules
 
-Use Node.js 22.12 or newer (the container uses Node.js 24). The MIT packages
-under `vendor/` are pinned local dependencies. Each includes its manifest,
-license, ESM implementation and TypeScript declarations. A clean checkout needs
-no additional registry credentials. Update complete snapshots from the library,
-review their licenses and refresh the lockfile together. Avoid editing compiled files.
+Use Node.js 22.12 or newer (the container uses Node.js 24). The shared
+`@lightheart/*` backend modules are public MIT packages on npm. A clean checkout
+needs no registry credentials or local copies. Pin exact versions with
+`npm install --save-exact @lightheart/<name>@<version>` and commit both package
+files. Check the registry URL and integrity in the lockfile. Upgrade
+`@lightheart/evaluation` with its matching `@lightheart/content-schema` release.
 
 WordClaw supplies its own `x-wordclaw` schema prefix, scoped Drizzle lookups,
 webhook transport, credentials and authorization. The shared modules provide

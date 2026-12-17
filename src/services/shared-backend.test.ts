@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as access from '@lightheart/access';
 import * as workflow from '@lightheart/workflow';
@@ -8,6 +9,25 @@ import { decodeContentItemsCursor, encodeContentItemsCursor } from './content-it
 import { compileSchemaManifest } from './content-schema.js';
 
 describe('shared package adapters', () => {
+    it('locks each public backend module to a registry archive with integrity', () => {
+        const { dependencies } = JSON.parse(readFileSync('package.json', 'utf8'));
+        const { packages } = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+        const modules = Object.keys(dependencies).filter(name => name.startsWith('@lightheart/'));
+        expect(modules).toContain('@lightheart/evaluation');
+        for (const name of modules) {
+            const version = dependencies[name];
+            const base = name.split('/')[1];
+            expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+            expect(packages['node_modules/' + name]).toMatchObject({
+                version,
+                resolved: `https://registry.npmjs.org/${name}/-/${base}-${version}.tgz`,
+                integrity: expect.stringMatching(/^sha512-/)
+            });
+        }
+        const evaluation = packages['node_modules/@lightheart/evaluation'];
+        expect(evaluation.dependencies['@lightheart/content-schema']).toBe(dependencies['@lightheart/content-schema']);
+    });
+
     it('uses the same authentication and workflow primitives', () => {
         expect(hashApiKey).toBe(access.hashApiKey);
         expect(resolveAgentRunTransition).toBe(workflow.resolveAgentRunTransition);

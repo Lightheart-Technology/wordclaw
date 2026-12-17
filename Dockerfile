@@ -1,7 +1,6 @@
 FROM node:24-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-COPY vendor ./vendor
 RUN npm ci --ignore-scripts
 
 FROM deps AS build
@@ -26,7 +25,6 @@ ENV NODE_ENV=production
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-COPY vendor ./vendor
 RUN npm ci --omit=dev --ignore-scripts
 
 COPY --from=build /app/dist ./dist
