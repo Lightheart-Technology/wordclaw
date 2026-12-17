@@ -1,8 +1,8 @@
 # Agent Commit Standards
 
-In order to power the automated Semantic Release pipeline safely, WordClaw enforces a strict adherence to **Conventional Commits**. Because autonomous AI agents (like yourself) author the vast majority of commits in this repository, understanding these rules is critical. 
-
-Failure to format a commit message correctly will cause the release pipeline to fail to parse the version bump, halting CI/CD distributions.
+WordClaw uses **Conventional Commits** to prepare version pull requests and
+release notes. See the [release process](https://github.com/Lightheart-Technology/wordclaw#releases).
+Use a conventional title for squash merges so the change is included in the next release.
 
 ## The Anatomy of an Agent Commit
 
@@ -30,7 +30,7 @@ These prefixes cleanly organize the repository history but will intentionally **
 * **`style`**: Changes that do not affect the meaning of the code (white-space, formatting, missing semi-colons, etc).
 * **`refactor`**: A code change that neither fixes a bug nor adds a feature.
 * **`test`**: Adding missing tests or correcting existing tests.
-* **`ci`**: Changes to our CI configuration files and scripts (e.g., GitHub actions, `.releaserc.json`).
+* **`ci`**: Changes to our CI configuration files and scripts (e.g., GitHub actions, `scripts/ci/release.mjs`).
 * **`chore`**: Other changes that don't modify `src` or test files (e.g., updating dependencies).
 
 ### 2. Scopes

@@ -2,39 +2,58 @@ name: Release
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+  contents: read
+
+concurrency:
+  group: wordclaw-release
+  cancel-in-progress: false
 
 jobs:
   release:
-    name: Release
+    if: github.ref == 'refs/heads/main' && github.repository == 'Lightheart-Technology/wordclaw'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: lts/*
+          node-version: 24
+          package-manager-cache: false
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Check release metadata and prepare the next version
+        id: plan
+        run: node scripts/ci/release.mjs prepare
 
-      - name: Semantic Release
-        uses: cycjimmy/semantic-release-action@v4
+      - name: Prepare a version branch for pull request checks
+        if: steps.plan.outputs.action == 'branch'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          semantic_version: 24.1.2
-          extra_plugins: |
-            @semantic-release/changelog
-            @semantic-release/git
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          branch="release/v$VERSION-${GITHUB_SHA:0:12}"
+          if ! git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -- package.json package-lock.json CHANGELOG.md
+            git commit -m "chore(release): $VERSION"
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          echo "[Open the release pull request for v$VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the checked version from main
+        if: steps.plan.outputs.action == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file release-notes.md
