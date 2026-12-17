@@ -1,0 +1,19 @@
+{
+  "name": "@lightheart/operations",
+  "version": "0.1.1",
+  "description": "Entitlement checks and quota consumption, usage windows, latency and readiness reporting. Includes tier and monthly budget checks. The host owns atomic writes, billing and infrastructure.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib",
+    "LICENSE"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "@lightheart/audit",
+  "version": "0.1.1",
+  "description": "Typed audit records, actor and request context, ordered persistence and event dispatch. Retention and deletion remain host responsibilities.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib",
+    "LICENSE"
+  ]
+}

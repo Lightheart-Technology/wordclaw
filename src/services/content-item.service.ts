@@ -1,3 +1,5 @@
+import { buildPublicationState } from '@lightheart/content';
+import { encodeContentItemsCursor, decodeContentItemsCursor } from '@lightheart/pagination';
 import { revise, insertItem, removeItem, assertVersion } from './content-revisions.js';
 import { db } from '../db/index.js';
 import { contentItems, contentItemVersions, contentTypes } from '../db/schema.js';
@@ -67,11 +69,7 @@ export type ListContentItemsInput = {
     cursor?: string;
 };
 
-export type ContentItemCursor = {
-    preciseTimestamp?: string;
-    createdAt: Date;
-    id: number;
-};
+export { encodeContentItemsCursor, decodeContentItemsCursor, type ContentItemCursor } from '@lightheart/pagination';
 
 export type ListContentItemsResult = {
     items: ContentItemReadView[];
@@ -143,67 +141,8 @@ export class ContentItemProjectionError extends Error {
     }
 }
 
-export function encodeContentItemsCursor(createdAt: Date | string, id: number): string {
-    return Buffer.from(JSON.stringify({ createdAt: typeof createdAt === 'string' ? createdAt : createdAt.toISOString(), id }), 'utf8').toString('base64url');
-}
-
-export function decodeContentItemsCursor(cursor: string): ContentItemCursor | null {
-    try {
-        const decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as {
-            createdAt?: string;
-            id?: number;
-        };
-
-        if (!decoded.createdAt || typeof decoded.id !== 'number') {
-            return null;
-        }
-
-        const createdAt = new Date(decoded.createdAt);
-        if (Number.isNaN(createdAt.getTime())) {
-            return null;
-        }
-
-        return {
-            createdAt,
-            // Retain PostgreSQL microseconds that JavaScript Date would truncate.
-            ...(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(decoded.createdAt)
-                ? { preciseTimestamp: decoded.createdAt } : {}),
-            id: decoded.id
-        };
-    } catch {
-        return null;
-    }
-}
-
 function normalizeQueryableFieldMap(schemaText: string): Map<string, QueryableContentFieldType> {
     return new Map(listQueryableContentFields(schemaText).map((field) => [field.name, field.type]));
-}
-
-function buildPublicationState(
-    item: typeof contentItems.$inferSelect,
-    publishedVersion: typeof contentItemVersions.$inferSelect | null | undefined
-): ContentItemReadState {
-    if (item.status === 'published') {
-        return {
-            publicationState: 'published',
-            workingCopyVersion: item.version,
-            publishedVersion: item.version
-        };
-    }
-
-    if (publishedVersion) {
-        return {
-            publicationState: 'changed',
-            workingCopyVersion: item.version,
-            publishedVersion: publishedVersion.version
-        };
-    }
-
-    return {
-        publicationState: 'draft',
-        workingCopyVersion: item.version,
-        publishedVersion: null
-    };
 }
 
 function resolveReadSourceItem(

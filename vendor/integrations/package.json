@@ -1,0 +1,19 @@
+{
+  "name": "@lightheart/integrations",
+  "version": "0.1.1",
+  "description": "Asset storage adapters and integrity checks, event filtering and signed webhook delivery through an injected transport. Hosts own endpoint approval, storage drivers and delivery tracking.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib",
+    "LICENSE"
+  ]
+}

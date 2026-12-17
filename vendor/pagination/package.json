@@ -1,0 +1,19 @@
+{
+  "name": "@lightheart/pagination",
+  "version": "0.1.1",
+  "description": "Stable date and identifier cursors for Node services",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib",
+    "LICENSE"
+  ]
+}

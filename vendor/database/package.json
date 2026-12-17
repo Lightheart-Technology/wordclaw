@@ -1,0 +1,19 @@
+{
+  "name": "@lightheart/database",
+  "version": "0.1.0",
+  "description": "Connection pool lifetime and single-connection SQL transactions.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib",
+    "LICENSE"
+  ]
+}

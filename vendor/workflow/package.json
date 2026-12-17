@@ -1,0 +1,19 @@
+{
+  "name": "@lightheart/workflow",
+  "version": "0.1.1",
+  "description": "Run transitions, checkpoint settlement, tenant-bound decisions and retries. Rejection returns the item to its prior state. The host stores claims, reviews and checkpoints atomically.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib",
+    "LICENSE"
+  ]
+}

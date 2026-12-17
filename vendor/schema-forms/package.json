@@ -1,0 +1,19 @@
+{
+  "name": "@lightheart/schema-forms",
+  "version": "0.1.1",
+  "description": "Derive and validate typed form controls against content properties",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib",
+    "LICENSE"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@lightheart/brand-context",
+  "version": "0.1.1",
+  "description": "Validated brand profiles, templates, presets and language checks",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "zod": "4.3.6"
+  }
+}
