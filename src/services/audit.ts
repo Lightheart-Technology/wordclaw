@@ -1,3 +1,4 @@
+import { serializeAuditDetails, type AuditAction } from '@lightheart/audit';
 import { db } from '../db/index.js';
 import { auditLogs } from '../db/schema.js';
 import { eq, and, desc } from 'drizzle-orm';
@@ -7,7 +8,7 @@ import { toAuditActor, type AuditActor } from './actor-identity.js';
 
 // --- Typed enums ---
 
-export type AuditAction = 'create' | 'update' | 'delete' | 'rollback' | 'restore' | 'purge' | 'preview';
+export type { AuditAction } from '@lightheart/audit';
 export type EntityType =
     | 'domain'
     | 'supervisor'
@@ -39,11 +40,6 @@ export async function logAudit(
 ) {
     try {
         const auditActor = toAuditActor(actor);
-        const detailsWithContext = {
-            ...(details || {}),
-            ...(requestId ? { requestId } : {})
-        };
-
         const [entry] = await db.insert(auditLogs).values({
             domainId,
             action,
@@ -53,7 +49,7 @@ export async function logAudit(
             actorId: auditActor?.actorId ?? null,
             actorType: auditActor?.actorType ?? null,
             actorSource: auditActor?.actorSource ?? null,
-            details: Object.keys(detailsWithContext).length > 0 ? JSON.stringify(detailsWithContext) : null,
+            details: serializeAuditDetails(details, requestId),
         }).returning();
 
         const eventPayload = {

@@ -30,7 +30,7 @@ import {
 } from './content-schema.js';
 
 type LookupState = {
-    assets?: Array<{ id: number }>;
+    assets?: Array<{ id: number; domainId?: number; status?: string }>;
     contentItems?: Array<{ id: number; contentTypeId: number }>;
     contentTypes?: Array<{ id: number; slug: string }>;
 };
@@ -40,11 +40,11 @@ function mockLookupState(state: LookupState) {
         from: (table: unknown) => ({
             where: vi.fn().mockResolvedValue(
                 table === assets
-                    ? (state.assets ?? [])
+                    ? (state.assets ?? []).map(row => ({ domainId: 1, status: 'active', ...row }))
                     : table === contentItems
-                        ? (state.contentItems ?? [])
+                        ? (state.contentItems ?? []).map(row => ({ domainId: 1, ...row }))
                         : table === contentTypes
-                            ? (state.contentTypes ?? [])
+                            ? (state.contentTypes ?? []).map(row => ({ domainId: 1, ...row }))
                             : []
             )
         })
@@ -517,8 +517,12 @@ describe('validateContentDataAgainstSchema', () => {
         });
     });
 
-    it('rejects missing or cross-domain asset references', async () => {
-        mockLookupState({});
+    it.each([
+        { assets: [] },
+        { assets: [{ id: 99, domainId: 2 }] },
+        { assets: [{ id: 99, status: 'archived' }] }
+    ])('rejects missing, foreign or inactive asset references %j', async state => {
+        mockLookupState(state);
 
         const failure = await validateContentDataAgainstSchema(
             JSON.stringify({

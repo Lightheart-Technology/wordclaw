@@ -35,13 +35,21 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
     - name: Use Node.js 24.x
       uses: actions/setup-node@v4
       with:
         node-version: 24.x
         cache: 'npm'
         
+    - name: Check release history and locked version
+      run: |
+        node --test scripts/ci/release.test.mjs
+        node scripts/ci/release.mjs check
+
     - name: Install dependencies (Backend)
       run: npm ci
 

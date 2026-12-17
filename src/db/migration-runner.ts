@@ -1,3 +1,4 @@
+import { withPool } from '@lightheart/database';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
@@ -59,11 +60,8 @@ export async function inspectDrizzleDatabaseState(client: QueryableClient): Prom
 export async function runDrizzleMigrations(options: RunDrizzleMigrationsOptions): Promise<RunDrizzleMigrationsResult> {
     const migrationsFolder = options.migrationsFolder ?? getDefaultMigrationsFolder();
     const migrations = readDrizzleMigrations(migrationsFolder);
-    const pool = options.pool ?? new Pool({ connectionString: options.connectionString });
-    const ownsPool = !options.pool;
-    const db = drizzle(pool);
-
-    try {
+    return withPool(options.pool, () => new Pool({ connectionString: options.connectionString }), async pool => {
+        const db = drizzle(pool);
         await pool.query('CREATE EXTENSION IF NOT EXISTS vector;');
         await pool.query('CREATE SCHEMA IF NOT EXISTS drizzle;');
 
@@ -90,9 +88,5 @@ export async function runDrizzleMigrations(options: RunDrizzleMigrationsOptions)
             expectedMigrationCount: assessment.expectedMigrationCount,
             appliedMigrationCountBefore: assessment.appliedMigrationCount,
         };
-    } finally {
-        if (ownsPool) {
-            await pool.end();
-        }
-    }
+    });
 }

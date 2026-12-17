@@ -1,3 +1,4 @@
+import { assessMigrations, throughTag as selectThroughTag } from '@lightheart/migrations';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -118,23 +119,7 @@ export const resolveDrizzleMigrationTarget = (
     migrations: DrizzleMigrationRecord[],
     throughTag?: string
 ): DrizzleMigrationRecord[] => {
-    if (migrations.length === 0) {
-        throw new Error('No Drizzle migrations found');
-    }
-
-    if (!throughTag) {
-        return migrations;
-    }
-
-    const throughIdx = migrations.findIndex((migration) => migration.tag === throughTag);
-
-    if (throughIdx === -1) {
-        throw new Error(
-            `Unknown migration tag "${throughTag}". Expected one of: ${migrations.map((migration) => migration.tag).join(', ')}`
-        );
-    }
-
-    return migrations.slice(0, throughIdx + 1);
+    return selectThroughTag(migrations, throughTag);
 };
 
 export const formatBaselineGuidance = (
@@ -154,69 +139,12 @@ export const assessDrizzleDatabaseState = (
     migrations: DrizzleMigrationRecord[],
     inspection: DrizzleDatabaseInspection
 ): DrizzleDatabaseAssessment => {
-    const expectedMigrationCount = migrations.length;
-
-    if (!inspection.journalTableExists) {
-        if (inspection.publicTableCount > 0) {
-            return {
-                kind: 'baseline-required',
-                reason: 'missing-journal',
-                expectedMigrationCount,
-                appliedMigrationCount: 0,
-                guidance: formatBaselineGuidance(migrations),
-            };
-        }
-
-        return {
-            kind: 'safe-to-migrate',
-            reason: 'fresh-empty',
-            expectedMigrationCount,
-            appliedMigrationCount: 0,
-            nextMissingMigrationTag: migrations[0]?.tag ?? null,
-        };
-    }
-
-    if (inspection.appliedMigrationCount === 0) {
-        if (inspection.publicTableCount > 0) {
-            return {
-                kind: 'baseline-required',
-                reason: 'empty-journal',
-                expectedMigrationCount,
-                appliedMigrationCount: 0,
-                guidance: formatBaselineGuidance(migrations),
-            };
-        }
-
-        return {
-            kind: 'safe-to-migrate',
-            reason: 'fresh-empty',
-            expectedMigrationCount,
-            appliedMigrationCount: 0,
-            nextMissingMigrationTag: migrations[0]?.tag ?? null,
-        };
-    }
-
-    if (inspection.appliedMigrationCount < expectedMigrationCount) {
-        return {
-            kind: 'safe-to-migrate',
-            reason: 'pending-migrations',
-            expectedMigrationCount,
-            appliedMigrationCount: inspection.appliedMigrationCount,
-            nextMissingMigrationTag: migrations[inspection.appliedMigrationCount]?.tag ?? null,
-        };
-    }
-
-    if (inspection.appliedMigrationCount > expectedMigrationCount) {
-        return {
-            kind: 'ahead-of-repo',
-            expectedMigrationCount,
-            appliedMigrationCount: inspection.appliedMigrationCount,
-        };
-    }
-
-    return {
-        kind: 'aligned',
-        expectedMigrationCount,
-        appliedMigrationCount: inspection.appliedMigrationCount,
-    };
+    const result = assessMigrations(migrations, {
+        tableCount: inspection.publicTableCount,
+        journalTableExists: inspection.journalTableExists,
+        appliedMigrationCount: inspection.appliedMigrationCount
+    });
+    return result.kind === 'baseline-required'
+        ? { ...result, guidance: formatBaselineGuidance(migrations) }
+        : result;
 };
