@@ -1578,20 +1578,14 @@ describe('MCP HTTP transport', () => {
         );
     });
 
-    it('streams subscribed content publication events over the MCP SSE session', async () => {
-        app = await buildServer();
-        const baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
-        const notifications: Array<Record<string, any>> = [];
-
-        client = new Client({
-            name: 'wordclaw-reactive-http-test',
-            version: '1.0.0'
-        });
-        client.fallbackNotificationHandler = async (notification) => {
-            notifications.push(notification as Record<string, any>);
-        };
-
+    async function connectEventStream(client: Client, baseUrl: string) {
+        let streamOpen = false;
         const transport = new StreamableHTTPClientTransport(new URL('/mcp', `${baseUrl}/`), {
+            fetch: async (url, init) => {
+                const response = await fetch(url, init);
+                if (init?.method === 'GET' && response.ok) streamOpen = true;
+                return response;
+            },
             requestInit: {
                 headers: {
                     'x-api-key': 'remote-admin'
@@ -1601,6 +1595,9 @@ describe('MCP HTTP transport', () => {
 
         await client.connect(transport);
         expect(transport.sessionId).toBeTruthy();
+        // Wait for the SDK stream before probing. An earlier probe can claim
+        // the only stream and consume the notification intended for the SDK.
+        await vi.waitFor(() => expect(streamOpen).toBe(true));
 
         await vi.waitFor(async () => {
             const probe = await fetch(new URL('/mcp', `${baseUrl}/`), {
@@ -1614,6 +1611,22 @@ describe('MCP HTTP transport', () => {
 
             expect(probe.status).toBe(409);
         });
+    }
+
+    it('streams subscribed content publication events over the MCP SSE session', async () => {
+        app = await buildServer();
+        const baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
+        const notifications: Array<Record<string, any>> = [];
+
+        client = new Client({
+            name: 'wordclaw-reactive-http-test',
+            version: '1.0.0'
+        });
+        client.fallbackNotificationHandler = async (notification) => {
+            notifications.push(notification as Record<string, any>);
+        };
+
+        await connectEventStream(client, baseUrl);
 
         const createTypeResponse = await fetch(new URL('/api/content-types', `${baseUrl}/`), {
             method: 'POST',
@@ -1717,29 +1730,7 @@ describe('MCP HTTP transport', () => {
             notifications.push(notification as Record<string, any>);
         };
 
-        const transport = new StreamableHTTPClientTransport(new URL('/mcp', `${baseUrl}/`), {
-            requestInit: {
-                headers: {
-                    'x-api-key': 'remote-admin'
-                }
-            }
-        });
-
-        await client.connect(transport);
-        expect(transport.sessionId).toBeTruthy();
-
-        await vi.waitFor(async () => {
-            const probe = await fetch(new URL('/mcp', `${baseUrl}/`), {
-                method: 'GET',
-                headers: {
-                    accept: 'text/event-stream',
-                    'mcp-session-id': transport.sessionId as string,
-                    'x-api-key': 'remote-admin'
-                }
-            });
-
-            expect(probe.status).toBe(409);
-        });
+        await connectEventStream(client, baseUrl);
 
         const createContentType = async (name: string, slug: string) => {
             const response = await fetch(new URL('/api/content-types', `${baseUrl}/`), {
@@ -1880,29 +1871,7 @@ describe('MCP HTTP transport', () => {
             notifications.push(notification as Record<string, any>);
         };
 
-        const transport = new StreamableHTTPClientTransport(new URL('/mcp', `${baseUrl}/`), {
-            requestInit: {
-                headers: {
-                    'x-api-key': 'remote-admin'
-                }
-            }
-        });
-
-        await client.connect(transport);
-        expect(transport.sessionId).toBeTruthy();
-
-        await vi.waitFor(async () => {
-            const probe = await fetch(new URL('/mcp', `${baseUrl}/`), {
-                method: 'GET',
-                headers: {
-                    accept: 'text/event-stream',
-                    'mcp-session-id': transport.sessionId as string,
-                    'x-api-key': 'remote-admin'
-                }
-            });
-
-            expect(probe.status).toBe(409);
-        });
+        await connectEventStream(client, baseUrl);
 
         const subscription = await client.callTool({
             name: 'subscribe_events',
@@ -1916,7 +1885,7 @@ describe('MCP HTTP transport', () => {
             recipe: expect.objectContaining({
                 id: 'integration-admin',
                 topics: expect.arrayContaining(['api_key.create', 'webhook.create']),
-                requiredScopes: ['admin'],
+                requiredScopes: ['admin', 'tenant:admin'],
             }),
             resolvedTopics: expect.arrayContaining(['api_key.create', 'webhook.create']),
             subscribedTopics: expect.arrayContaining(['api_key.create', 'webhook.create']),

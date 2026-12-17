@@ -167,7 +167,7 @@ describe('WordClawMcpClient over HTTP', () => {
                             }),
                             expect.objectContaining({
                                 id: 'integration-admin',
-                                requiredScopes: ['admin'],
+                                requiredScopes: ['admin', 'tenant:admin'],
                             }),
                         ]),
                         supportedFilterFields: expect.arrayContaining(['contentTypeId', 'entityId', 'actorType']),

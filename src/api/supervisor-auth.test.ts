@@ -463,7 +463,7 @@ describe('supervisorAuthRoutes', () => {
                                     email: 'invited@example.com',
                                     domainId: 12,
                                     invitedBySupervisorId: 7,
-                                    expiresAt: new Date('2026-04-03T16:00:00Z'),
+                                    expiresAt: new Date(Date.now() + 86400000),
                                     acceptedAt: null,
                                     createdAt: new Date('2026-03-31T16:00:00Z'),
                                     domainName: 'ACME Publishing',
