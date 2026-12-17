@@ -124,6 +124,28 @@ Live verification helpers now live under `scripts/verification/` and are exposed
 4. Commit your changes.
 5. Open a pull request.
 
+## Releases
+
+A push to `main` compares conventional commits with the last stable version tag.
+A feature increments the minor version. A fix, performance improvement or revert
+increments the patch version. A breaking change footer or `!` increments the major
+version. Documentation, tests and CI changes alone do not start a release.
+
+1. Open the **Release** workflow summary for the latest push. Its link opens a PR
+   from `release/v<version>-<commit>` with the package version, lockfile and changelog.
+   Keep the generated `chore(release)` title. A maintainer opens the PR so the
+   workflow only needs permission to write repository contents.
+2. Require the GitHub Actions checks `test` and `integration-test` on `main`. Keep the
+   release branch up to date. If new releasable changes land, use the newer release
+   branch and close the superseded PR. CI rejects stale versions and incomplete notes.
+3. Merge the green version PR. The workflow creates the GitHub release and tag
+   on that exact commit. No npm package is published. A rerun on an already tagged
+   commit leaves the version unchanged.
+
+For local verification use a clone with full history and tags. Run
+`node --test scripts/ci/release.test.mjs` and `node scripts/ci/release.mjs check`.
+Both commands leave the working tree unchanged.
+
 ## License
 
 Copyright © 2026 Lightheart Holding BV. Licensed under the [MIT License](LICENSE).
