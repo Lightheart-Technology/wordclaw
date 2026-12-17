@@ -459,6 +459,7 @@ export const schema = `
   input BatchUpdateContentItemInput {
     """Target content item identifier."""
     id: ID!
+    expectedVersion: Int
     """Optional replacement content type identifier."""
     contentTypeId: ID
     """Optional replacement JSON payload as string."""
@@ -725,6 +726,7 @@ ${agentRunQueryDefs}
     """Update a single content item."""
     updateContentItem(
       id: ID!,
+      expectedVersion: Int,
       contentTypeId: ID,
       data: JSON,
       status: String,
@@ -775,7 +777,7 @@ ${agentRunQueryDefs}
       maxAttempts: Int
     ): Job!
     """Rollback a content item to a previous version."""
-    rollbackContentItem(id: ID!, version: Int!, dryRun: Boolean = false): RollbackResult!
+    rollbackContentItem(id: ID!, version: Int!, expectedVersion: Int, dryRun: Boolean = false): RollbackResult!
     """Evaluate a policy decision without side effects."""
     policyEvaluate(operation: String!, resource: ResourceInput!): PolicyDecision!
 ${agentRunMutationDefs}

@@ -233,7 +233,7 @@ async function resolveInteractivePrincipal(request: {
     return auth.principal;
 }
 
-export async function buildServer(): Promise<FastifyInstance> {
+export async function buildServer(options: { uiBuildRoot?: string } = {}): Promise<FastifyInstance> {
     assertValidRuntimeEnvironment();
 
     const server: FastifyInstance = Fastify({
@@ -551,7 +551,7 @@ export async function buildServer(): Promise<FastifyInstance> {
     server.register(l402ReadinessRoutes, { prefix: '/api/supervisors/l402-readiness' });
 
     // Serve SvelteKit UI
-    const uiBuildRoot = path.join(__dirname, '../ui/build');
+    const uiBuildRoot = options.uiBuildRoot ?? path.join(__dirname, '../ui/build');
 
     server.register(fastifyStatic, {
         root: uiBuildRoot,

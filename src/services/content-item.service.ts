@@ -1,3 +1,4 @@
+import { revise, insertItem, removeItem, assertVersion } from './content-revisions.js';
 import { db } from '../db/index.js';
 import { contentItems, contentItemVersions, contentTypes } from '../db/schema.js';
 import { and, asc, desc, eq, gte, ilike, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
@@ -23,6 +24,7 @@ export interface CreateContentItemInput {
 }
 
 export interface UpdateContentItemInput {
+    expectedVersion?: number;
     contentTypeId?: number;
     data?: string;
     status?: string;
@@ -66,6 +68,7 @@ export type ListContentItemsInput = {
 };
 
 export type ContentItemCursor = {
+    preciseTimestamp?: string;
     createdAt: Date;
     id: number;
 };
@@ -140,8 +143,8 @@ export class ContentItemProjectionError extends Error {
     }
 }
 
-export function encodeContentItemsCursor(createdAt: Date, id: number): string {
-    return Buffer.from(JSON.stringify({ createdAt: createdAt.toISOString(), id }), 'utf8').toString('base64url');
+export function encodeContentItemsCursor(createdAt: Date | string, id: number): string {
+    return Buffer.from(JSON.stringify({ createdAt: typeof createdAt === 'string' ? createdAt : createdAt.toISOString(), id }), 'utf8').toString('base64url');
 }
 
 export function decodeContentItemsCursor(cursor: string): ContentItemCursor | null {
@@ -162,6 +165,9 @@ export function decodeContentItemsCursor(cursor: string): ContentItemCursor | nu
 
         return {
             createdAt,
+            // Retain PostgreSQL microseconds that JavaScript Date would truncate.
+            ...(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(decoded.createdAt)
+                ? { preciseTimestamp: decoded.createdAt } : {}),
             id: decoded.id
         };
     } catch {
@@ -234,22 +240,15 @@ export async function getLatestPublishedVersionsForItems(itemIds: number[]) {
         return new Map<number, typeof contentItemVersions.$inferSelect>();
     }
 
-    const publishedVersions = await db.select()
+    const publishedVersions = await db.selectDistinctOn([contentItemVersions.contentItemId])
         .from(contentItemVersions)
         .where(and(
             inArray(contentItemVersions.contentItemId, itemIds),
             eq(contentItemVersions.status, 'published')
         ))
-        .orderBy(desc(contentItemVersions.version));
+        .orderBy(contentItemVersions.contentItemId, desc(contentItemVersions.version), desc(contentItemVersions.id));
 
-    const latestByItemId = new Map<number, typeof contentItemVersions.$inferSelect>();
-    for (const version of publishedVersions) {
-        if (!latestByItemId.has(version.contentItemId)) {
-            latestByItemId.set(version.contentItemId, version);
-        }
-    }
-
-    return latestByItemId;
+    return new Map(publishedVersions.map(version => [version.contentItemId, version]));
 }
 
 export function resolveContentItemReadView(
@@ -463,12 +462,12 @@ function buildProjectionMetricExpression(metric: ContentProjectionMetric, metric
 // --- Service functions ---
 
 export async function createContentItem(input: CreateContentItemInput) {
-    const [created] = await db.insert(contentItems).values({
+    const created = await insertItem(db, {
         domainId: input.domainId,
         contentTypeId: input.contentTypeId,
         data: input.data,
         status: input.status || 'draft',
-    }).returning();
+    });
 
     await logAudit(input.domainId, 'create', 'content_item', created.id, created as unknown as Record<string, unknown>);
     return created;
@@ -610,10 +609,12 @@ export async function listContentItems(domainId: number, input: ListContentItems
         .from(contentItems)
         .where(baseWhereClause);
 
-    const cursorCondition = decodedCursor
+    const cursorTime = decodedCursor?.preciseTimestamp
+        ? sql`${decodedCursor.preciseTimestamp}::timestamp` : decodedCursor?.createdAt;
+    const cursorCondition = decodedCursor && cursorTime
         ? or(
-            lt(contentItems.createdAt, decodedCursor.createdAt),
-            and(eq(contentItems.createdAt, decodedCursor.createdAt), lt(contentItems.id, decodedCursor.id))
+            lt(contentItems.createdAt, cursorTime),
+            and(eq(contentItems.createdAt, cursorTime), lt(contentItems.id, decodedCursor.id))
         )
         : undefined;
 
@@ -624,6 +625,7 @@ export async function listContentItems(domainId: number, input: ListContentItems
 
     const whereClause = whereConditions.length > 0 ? and(...whereConditions) : undefined;
     const baseQuery = db.select({
+        cursorTimestamp: sql<string>`to_char(${contentItems.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as('cursor_timestamp'),
         item: contentItems,
         schema: contentTypes.schema,
         basePrice: contentTypes.basePrice
@@ -665,7 +667,8 @@ export async function listContentItems(domainId: number, input: ListContentItems
     const hasMore = cursor ? rawItems.length > limit : (offset ?? 0) + rawItems.length < total;
     const page = cursor && hasMore ? rawItems.slice(0, limit) : rawItems;
     const last = page[page.length - 1];
-    const nextCursor = cursor && hasMore && last ? encodeContentItemsCursor(last.item.createdAt, last.item.id) : null;
+    const cursorOrder = !sortField && (!sortBy || sortBy === 'createdAt') && (!sortDir || sortDir === 'desc');
+    const nextCursor = hasMore && last && (cursor || (cursorOrder && sortBy === 'createdAt')) ? encodeContentItemsCursor(last.cursorTimestamp ?? last.item.createdAt, last.item.id) : null;
     const latestPublishedVersions = await getLatestPublishedVersionsForItems(
         page.filter((row) => row.item.status !== 'published').map((row) => row.item.id)
     );
@@ -887,33 +890,10 @@ export async function getContentItem(
  */
 export async function updateContentItem(id: number, domainId: number, input: UpdateContentItemInput) {
     const result = await db.transaction(async (tx) => {
-        const [existing] = await tx.select().from(contentItems).where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId)));
+        const [existing] = await tx.select().from(contentItems).where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId))).for('update');
         if (!existing) return null;
-
-        // Archive current version
-        await tx.insert(contentItemVersions).values({
-            contentItemId: existing.id,
-            version: existing.version,
-            data: existing.data,
-            status: existing.status,
-            createdAt: existing.updatedAt,
-        });
-
-        // Build update payload
-        const updateData: Record<string, unknown> = {
-            version: existing.version + 1,
-            updatedAt: new Date(),
-        };
-        if (input.data !== undefined) updateData.data = input.data;
-        if (input.status !== undefined) updateData.status = input.status;
-        if (input.contentTypeId !== undefined) updateData.contentTypeId = input.contentTypeId;
-
-        const [updated] = await tx.update(contentItems)
-            .set(updateData)
-            .where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId)))
-            .returning();
-
-        return updated;
+        assertVersion(existing, input.expectedVersion);
+        return revise(tx, existing, input);
     });
 
     if (result) {
@@ -923,9 +903,7 @@ export async function updateContentItem(id: number, domainId: number, input: Upd
 }
 
 export async function deleteContentItem(id: number, domainId: number) {
-    const [deleted] = await db.delete(contentItems)
-        .where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId)))
-        .returning();
+    const deleted = await removeItem(db, domainId, id);
 
     if (deleted) {
         await logAudit(domainId, 'delete', 'content_item', deleted.id, deleted as unknown as Record<string, unknown>);
@@ -962,24 +940,7 @@ export async function rollbackContentItem(id: number, domainId: number, targetVe
         if (!target) throw new Error('TARGET_VERSION_NOT_FOUND');
 
         // Archive current state
-        await tx.insert(contentItemVersions).values({
-            contentItemId: currentItem.id,
-            version: currentItem.version,
-            data: currentItem.data,
-            status: currentItem.status,
-            createdAt: currentItem.updatedAt,
-        });
-
-        // Restore target version data with incremented version number
-        const [restored] = await tx.update(contentItems)
-            .set({
-                data: target.data,
-                status: target.status,
-                version: currentItem.version + 1,
-                updatedAt: new Date(),
-            })
-            .where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId)))
-            .returning();
+        const restored = await revise(tx, currentItem, { data: target.data, status: target.status });
 
         return restored;
     });

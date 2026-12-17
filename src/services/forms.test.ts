@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
     const dbMock = {
+        transaction: vi.fn(),
         select: vi.fn(),
         insert: vi.fn(),
         update: vi.fn(),
@@ -33,6 +34,7 @@ import { FormServiceError, createFormDefinition, submitFormDefinition } from './
 
 describe('forms service', () => {
     beforeEach(() => {
+        mocks.dbMock.transaction.mockImplementation(fn => fn(mocks.dbMock));
         mocks.dbMock.select.mockReset();
         mocks.dbMock.insert.mockReset();
         mocks.dbMock.update.mockReset();
@@ -458,7 +460,7 @@ describe('forms service', () => {
                 instructions: 'Write a concise proposal draft.',
             },
             postGenerationWorkflowTransitionId: null,
-        });
+        }, mocks.dbMock);
         expect(result.draftGenerationJob).toMatchObject({
             id: 21,
             kind: 'draft_generation',

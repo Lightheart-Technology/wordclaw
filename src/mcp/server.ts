@@ -1,3 +1,5 @@
+import { restoreItem, changeItem, changeBatch, createBatch, refreshIndex, checkWorkflow } from '../services/content-commands.js';
+import { revise, insertItem, removeItem, ContentWriteError } from '../services/content-revisions.js';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { and, desc, eq, gte, lt, lte, ne, or, sql } from 'drizzle-orm';
@@ -296,7 +298,6 @@ export function createServer(options: CreateMcpServerOptions = {}) {
         version: '1.0.0'
     });
 
-    const TARGET_VERSION_NOT_FOUND = 'Target version not found';
     const CONTENT_TYPE_SLUG_CONSTRAINTS = new Set([
         'content_types_slug_unique',
         'content_types_domain_slug_unique'
@@ -1331,13 +1332,14 @@ server.tool(
         }
 
         if (!existing) {
-            const [created] = await db.insert(contentItems).values({
+            const created = await insertItem(db, {
                 domainId,
                 contentTypeId: contentType.id,
                 data: dataStr,
                 status: targetStatus
-            }).returning();
+            });
 
+            refreshIndex(domainId, created);
             await logAudit(domainId, 'create', 'content_item', created.id, created);
             return okJson({
                 contentType,
@@ -1346,30 +1348,12 @@ server.tool(
         }
 
         const updated = await db.transaction(async (tx) => {
-            await tx.insert(contentItemVersions).values({
-                contentItemId: existing.id,
-                version: existing.version,
-                data: existing.data,
-                status: existing.status,
-                createdAt: existing.updatedAt
-            });
-
-            const [result] = await tx.update(contentItems)
-                .set({
-                    data: dataStr,
-                    status: targetStatus,
-                    version: existing.version + 1,
-                    updatedAt: new Date()
-                })
-                .where(and(
-                    eq(contentItems.id, existing.id),
-                    eq(contentItems.domainId, domainId)
-                ))
-                .returning();
+            const result = await revise(tx, existing, { data: dataStr, status: targetStatus });
 
             return result;
         });
 
+        refreshIndex(domainId, updated);
         await logAudit(domainId, 'update', 'content_item', updated.id, {
             data: dataStr,
             status: targetStatus
@@ -2763,21 +2747,24 @@ server.tool(
                 return err(validationFailureToText(contentFailure));
             }
 
+            await checkWorkflow(domainId, contentTypeId, status);
             if (dryRun) {
                 return ok(`[Dry Run] Would create content item for type ${contentTypeId} with status '${status || 'draft'}'`);
             }
 
-            const [newItem] = await db.insert(contentItems).values({
+            const newItem = await insertItem(db, {
                 domainId,
                 contentTypeId,
                 data: dataStr,
                 status: status || 'draft'
-            }).returning();
+            });
 
-            await logAudit(domainId, 'create', 'content_item', newItem.id, newItem);
+            refreshIndex(domainId, newItem);
+            await logAudit(domainId, 'create', 'content_item', newItem.id, newItem, resolveMcpPrincipal(extra), String(extra.requestId ?? ''));
 
             return ok(`Created content item ID: ${newItem.id}`);
         } catch (error) {
+            if (error instanceof ContentWriteError) return err(error.code + ': ' + error.message);
             return err(`Error creating content item: ${(error as Error).message}`);
         }
     }
@@ -2800,183 +2787,14 @@ server.tool(
             return err('EMPTY_BATCH: Provide at least one item.');
         }
 
-        const buildItemError = (index: number, code: string, errorText: string) => ({ index, ok: false, code, error: errorText });
-        const isAtomic = atomic === true;
-        const plannedSingletonAssignments = new Map<number, number>();
-
-        if (dryRun) {
-            const results: Array<Record<string, unknown>> = [];
-            for (const [index, item] of items.entries()) {
-                const [contentType] = await db.select().from(contentTypes).where(and(eq(contentTypes.id, item.contentTypeId), eq(contentTypes.domainId, domainId)));
-                if (!contentType) {
-                    results.push(buildItemError(index, 'CONTENT_TYPE_NOT_FOUND', `Content type ${item.contentTypeId} not found`));
-                    continue;
-                }
-
-                const itemDataStr = typeof item.data === 'string' ? item.data : JSON.stringify(item.data);
-                const validation = await validateContentDataAgainstSchema(contentType.schema, itemDataStr, domainId);
-                if (validation) {
-                    results.push(buildItemError(index, validation.code, validation.error));
-                    continue;
-                }
-
-                if (isSingletonContentType(contentType.kind)) {
-                    const conflict = await findSingletonContentConflict(domainId, item.contentTypeId);
-                    if (conflict) {
-                        results.push(buildItemError(index, 'SINGLETON_CONTENT_ITEM_EXISTS', `Singleton content type '${contentType.slug}' already uses content item ${conflict.id}`));
-                        continue;
-                    }
-
-                    const reservedBy = plannedSingletonAssignments.get(item.contentTypeId);
-                    if (reservedBy !== undefined) {
-                        results.push(buildItemError(index, 'SINGLETON_CONTENT_ITEM_EXISTS', `Singleton content type '${contentType.slug}' is already targeted by batch item ${reservedBy}.`));
-                        continue;
-                    }
-                    plannedSingletonAssignments.set(item.contentTypeId, index);
-                }
-
-                results.push({
-                    index,
-                    ok: true,
-                    id: 0,
-                    version: 1
-                });
-            }
-
-            return okJson({ atomic: isAtomic, results });
+        try {
+            return okJson(await createBatch({
+                domainId, actor: resolveMcpPrincipal(extra), requestId: String(extra.requestId ?? ''), dryRun
+            }, items, atomic === true));
+        } catch (error) {
+            if (!(error instanceof ContentWriteError)) throw error;
+            return err(`${error.code}: ${JSON.stringify(error.context ?? error.message)}`);
         }
-
-        if (isAtomic) {
-            try {
-                const results = await db.transaction(async (tx) => {
-                    const output: Array<Record<string, unknown>> = [];
-                    const singletonAssignments = new Map<number, number>();
-
-                    for (const [index, item] of items.entries()) {
-                        const [contentType] = await tx.select().from(contentTypes).where(and(eq(contentTypes.id, item.contentTypeId), eq(contentTypes.domainId, domainId)));
-                        if (!contentType) {
-                            throw new Error(JSON.stringify(buildItemError(index, 'CONTENT_TYPE_NOT_FOUND', `Content type ${item.contentTypeId} not found`)));
-                        }
-
-                        const itemDataStr = typeof item.data === 'string' ? item.data : JSON.stringify(item.data);
-                        const validation = await validateContentDataAgainstSchema(contentType.schema, itemDataStr, domainId);
-                        if (validation) {
-                            throw new Error(JSON.stringify(buildItemError(index, validation.code, validation.error)));
-                        }
-
-                        if (isSingletonContentType(contentType.kind)) {
-                            const [conflict] = await tx.select({ id: contentItems.id })
-                                .from(contentItems)
-                                .where(and(
-                                    eq(contentItems.domainId, domainId),
-                                    eq(contentItems.contentTypeId, item.contentTypeId)
-                                ));
-                            if (conflict) {
-                                throw new Error(JSON.stringify(buildItemError(index, 'SINGLETON_CONTENT_ITEM_EXISTS', `Singleton content type '${contentType.slug}' already uses content item ${conflict.id}`)));
-                            }
-
-                            const reservedBy = singletonAssignments.get(item.contentTypeId);
-                            if (reservedBy !== undefined) {
-                                throw new Error(JSON.stringify(buildItemError(index, 'SINGLETON_CONTENT_ITEM_EXISTS', `Singleton content type '${contentType.slug}' is already targeted by batch item ${reservedBy}.`)));
-                            }
-                            singletonAssignments.set(item.contentTypeId, index);
-                        }
-
-                        const [created] = await tx.insert(contentItems).values({
-                            domainId,
-                            contentTypeId: item.contentTypeId,
-                            data: itemDataStr,
-                            status: item.status || 'draft'
-                        }).returning();
-
-                        output.push({
-                            index,
-                            ok: true,
-                            id: created.id,
-                            version: created.version
-                        });
-                    }
-
-                    return output;
-                });
-
-                for (const row of results) {
-                    const id = row.id;
-                    if (typeof id === 'number') {
-                        await logAudit(domainId, 'create', 'content_item', id, { batch: true, mode: 'atomic' });
-                    }
-                }
-
-                return okJson({
-                    atomic: true,
-                    results
-                });
-            } catch (error) {
-                const message = error instanceof Error ? error.message : String(error);
-                try {
-                    return err(`BATCH_ATOMIC_FAILED: ${JSON.stringify(JSON.parse(message))}`);
-                } catch {
-                    return err(`BATCH_ATOMIC_FAILED: ${message}`);
-                }
-            }
-        }
-
-        const results: Array<Record<string, unknown>> = [];
-        const singletonAssignments = new Map<number, number>();
-        for (const [index, item] of items.entries()) {
-            try {
-                const [contentType] = await db.select().from(contentTypes).where(and(eq(contentTypes.id, item.contentTypeId), eq(contentTypes.domainId, domainId)));
-                if (!contentType) {
-                    results.push(buildItemError(index, 'CONTENT_TYPE_NOT_FOUND', `Content type ${item.contentTypeId} not found`));
-                    continue;
-                }
-
-                const itemDataStr = typeof item.data === 'string' ? item.data : JSON.stringify(item.data);
-                const validation = await validateContentDataAgainstSchema(contentType.schema, itemDataStr, domainId);
-                if (validation) {
-                    results.push(buildItemError(index, validation.code, validation.error));
-                    continue;
-                }
-
-                if (isSingletonContentType(contentType.kind)) {
-                    const conflict = await findSingletonContentConflict(domainId, item.contentTypeId);
-                    if (conflict) {
-                        results.push(buildItemError(index, 'SINGLETON_CONTENT_ITEM_EXISTS', `Singleton content type '${contentType.slug}' already uses content item ${conflict.id}`));
-                        continue;
-                    }
-
-                    const reservedBy = singletonAssignments.get(item.contentTypeId);
-                    if (reservedBy !== undefined) {
-                        results.push(buildItemError(index, 'SINGLETON_CONTENT_ITEM_EXISTS', `Singleton content type '${contentType.slug}' is already targeted by batch item ${reservedBy}.`));
-                        continue;
-                    }
-                    singletonAssignments.set(item.contentTypeId, index);
-                }
-
-                const [created] = await db.insert(contentItems).values({
-                    domainId,
-                    contentTypeId: item.contentTypeId,
-                    data: itemDataStr,
-                    status: item.status || 'draft'
-                }).returning();
-
-                await logAudit(domainId, 'create', 'content_item', created.id, { batch: true, mode: 'partial' });
-
-                results.push({
-                    index,
-                    ok: true,
-                    id: created.id,
-                    version: created.version
-                });
-            } catch (error) {
-                results.push(buildItemError(index, 'BATCH_ITEM_FAILED', error instanceof Error ? error.message : String(error)));
-            }
-        }
-
-        return okJson({
-            atomic: false,
-            results
-        });
     }
     ));
 
@@ -3212,79 +3030,22 @@ server.tool(
     'update_content_item',
     'Update a content item with versioning',
     {
+        expectedVersion: z.number().int().positive().optional(),
         id: z.number().describe('ID of the content item'),
         data: z.union([z.string(), z.record(z.string(), z.any())]).optional().describe('New JSON data or object'),
         status: z.enum(['draft', 'published', 'archived']).optional(),
         dryRun: z.boolean().optional()
     },
-    withMCPPolicy('content.write', (args) => ({ type: 'content_item', id: args.id }), async ({ id, data, status, dryRun }, extra, domainId) => {
+    withMCPPolicy('content.write', (args) => ({ type: 'content_item', id: args.id }), async (args, extra, domainId) => {
         try {
-            const dataStr = data ? (typeof data === 'string' ? data : JSON.stringify(data)) : undefined;
-            const updateData = stripUndefined({ data: dataStr, status });
-            if (!hasDefinedValues({ data, status })) {
-                return err('At least one update field is required (data, status).');
-            }
-
-            const [existing] = await db.select().from(contentItems).where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId)));
-            if (!existing) {
-                return err('Content item not found');
-            }
-
-            const [contentType] = await db.select().from(contentTypes).where(and(eq(contentTypes.id, existing.contentTypeId), eq(contentTypes.domainId, domainId)));
-            if (!contentType) {
-                return err(`Content type ${existing.contentTypeId} not found`);
-            }
-
-            const singletonConflict = await findSingletonConflictText(domainId, contentType, existing.id);
-            if (singletonConflict) {
-                return err(singletonConflict);
-            }
-
-            const targetData = typeof updateData.data === 'string' ? updateData.data : existing.data;
-            const contentFailure = await validateContentDataAgainstSchema(contentType.schema, targetData, domainId);
-            if (contentFailure) {
-                return err(validationFailureToText(contentFailure));
-            }
-
-            if (dryRun) {
-                return ok(`[Dry Run] Would update content item ${id} (creating new version)`);
-            }
-
-            const result = await db.transaction(async (tx) => {
-                const [existing] = await tx.select().from(contentItems).where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId)));
-                if (!existing) {
-                    return null;
-                }
-
-                await tx.insert(contentItemVersions).values({
-                    contentItemId: existing.id,
-                    version: existing.version,
-                    data: existing.data,
-                    status: existing.status,
-                    createdAt: existing.updatedAt
-                });
-
-                const [updated] = await tx.update(contentItems)
-                    .set({
-                        ...updateData,
-                        version: existing.version + 1,
-                        updatedAt: new Date()
-                    })
-                    .where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId)))
-                    .returning();
-
-                return updated;
-            });
-
-            if (!result) {
-                return err('Content item not found');
-            }
-
-            await logAudit(domainId, 'update', 'content_item', result.id, updateData);
-
-            return ok(`Updated content item ${result.id} to version ${result.version}`);
+            const result = await changeItem({
+                domainId, actor: resolveMcpPrincipal(extra), requestId: String(extra.requestId ?? ''), dryRun: args.dryRun
+            }, args);
+            return args.dryRun ? ok(`[Dry Run] Would update content item ${args.id} (creating new version)`)
+                : ok(`Updated content item ${result.id} to version ${result.version}`);
         } catch (error) {
-            return err(`Error updating content item: ${(error as Error).message}`);
+            return err(error instanceof ContentWriteError ? `${error.code}: ${error.message}. ${error.remediation}`
+                : `Error updating content item: ${(error as Error).message}`);
         }
     }
     ));
@@ -3294,6 +3055,7 @@ server.tool(
     'Update multiple content items in one operation',
     {
         items: z.array(z.object({
+            expectedVersion: z.number().int().positive().optional(),
             id: z.number(),
             contentTypeId: z.number().optional(),
             data: z.string().optional(),
@@ -3307,247 +3069,14 @@ server.tool(
             return err('EMPTY_BATCH: Provide at least one item.');
         }
 
-        const buildItemError = (index: number, code: string, errorText: string) => ({ index, ok: false, code, error: errorText });
-        const isAtomic = atomic === true;
-        const plannedSingletonAssignments = new Map<number, number>();
-
-        const validateInput = async (
-            item: { id: number; contentTypeId?: number; data?: string; status?: string },
-            index: number
-        ) => {
-            const updateData = stripUndefined({
-                contentTypeId: item.contentTypeId,
-                data: item.data,
-                status: item.status
-            });
-
-            if (!hasDefinedValues(updateData)) {
-                return {
-                    ok: false,
-                    error: buildItemError(index, 'EMPTY_UPDATE_BODY', `No update fields provided for item ${item.id}`)
-                } as const;
-            }
-
-            const [existing] = await db.select().from(contentItems).where(and(eq(contentItems.id, item.id), eq(contentItems.domainId, domainId)));
-            if (!existing) {
-                return {
-                    ok: false,
-                    error: buildItemError(index, 'CONTENT_ITEM_NOT_FOUND', `Content item ${item.id} not found`)
-                } as const;
-            }
-
-            const targetContentTypeId = item.contentTypeId ?? existing.contentTypeId;
-            const [contentType] = await db.select().from(contentTypes).where(and(eq(contentTypes.id, targetContentTypeId), eq(contentTypes.domainId, domainId)));
-            if (!contentType) {
-                return {
-                    ok: false,
-                    error: buildItemError(index, 'CONTENT_TYPE_NOT_FOUND', `Content type ${targetContentTypeId} not found`)
-                } as const;
-            }
-
-            const targetData = item.data ?? existing.data;
-            const validation = await validateContentDataAgainstSchema(contentType.schema, targetData, domainId);
-            if (validation) {
-                return {
-                    ok: false,
-                    error: buildItemError(index, validation.code, validation.error)
-                } as const;
-            }
-
-            if (isSingletonContentType(contentType.kind)) {
-                const conflict = await findSingletonContentConflict(domainId, targetContentTypeId, existing.id);
-                if (conflict) {
-                    return {
-                        ok: false,
-                        error: buildItemError(index, 'SINGLETON_CONTENT_ITEM_EXISTS', `Singleton content type '${contentType.slug}' already uses content item ${conflict.id}`)
-                    } as const;
-                }
-
-                const reservedBy = plannedSingletonAssignments.get(targetContentTypeId);
-                if (reservedBy !== undefined && reservedBy !== existing.id) {
-                    return {
-                        ok: false,
-                        error: buildItemError(index, 'SINGLETON_CONTENT_ITEM_EXISTS', `Singleton content type '${contentType.slug}' is already targeted by content item ${reservedBy}.`)
-                    } as const;
-                }
-                plannedSingletonAssignments.set(targetContentTypeId, existing.id);
-            }
-
-            return {
-                ok: true,
-                existing,
-                updateData
-            } as const;
-        };
-
-        if (dryRun) {
-            const results: Array<Record<string, unknown>> = [];
-            for (const [index, item] of items.entries()) {
-                const validated = await validateInput(item, index);
-                if (!validated.ok) {
-                    results.push(validated.error);
-                    continue;
-                }
-
-                results.push({
-                    index,
-                    ok: true,
-                    id: item.id,
-                    version: validated.existing.version + 1
-                });
-            }
-
-            return okJson({
-                atomic: isAtomic,
-                results
-            });
+        try {
+            return okJson(await changeBatch({
+                domainId, actor: resolveMcpPrincipal(extra), requestId: String(extra.requestId ?? ''), dryRun
+            }, items, atomic === true));
+        } catch (error) {
+            if (!(error instanceof ContentWriteError)) throw error;
+            return err(`${error.code}: ${JSON.stringify(error.context ?? error.message)}`);
         }
-
-        if (isAtomic) {
-            try {
-                const results = await db.transaction(async (tx) => {
-                    const output: Array<Record<string, unknown>> = [];
-                    const singletonAssignments = new Map<number, number>();
-
-                    for (const [index, item] of items.entries()) {
-                        const updateData = stripUndefined({
-                            contentTypeId: item.contentTypeId,
-                            data: item.data,
-                            status: item.status
-                        });
-
-                        if (!hasDefinedValues(updateData)) {
-                            throw new Error(JSON.stringify(buildItemError(index, 'EMPTY_UPDATE_BODY', `No update fields provided for item ${item.id}`)));
-                        }
-
-                        const [existing] = await tx.select().from(contentItems).where(and(eq(contentItems.id, item.id), eq(contentItems.domainId, domainId)));
-                        if (!existing) {
-                            throw new Error(JSON.stringify(buildItemError(index, 'CONTENT_ITEM_NOT_FOUND', `Content item ${item.id} not found`)));
-                        }
-
-                        const targetContentTypeId = item.contentTypeId ?? existing.contentTypeId;
-                        const [contentType] = await tx.select().from(contentTypes).where(and(eq(contentTypes.id, targetContentTypeId), eq(contentTypes.domainId, domainId)));
-                        if (!contentType) {
-                            throw new Error(JSON.stringify(buildItemError(index, 'CONTENT_TYPE_NOT_FOUND', `Content type ${targetContentTypeId} not found`)));
-                        }
-
-                        const targetData = item.data ?? existing.data;
-                        const validation = await validateContentDataAgainstSchema(contentType.schema, targetData, domainId);
-                        if (validation) {
-                            throw new Error(JSON.stringify(buildItemError(index, validation.code, validation.error)));
-                        }
-
-                        if (isSingletonContentType(contentType.kind)) {
-                            const [conflict] = await tx.select({ id: contentItems.id })
-                                .from(contentItems)
-                                .where(and(
-                                    eq(contentItems.domainId, domainId),
-                                    eq(contentItems.contentTypeId, targetContentTypeId),
-                                    ne(contentItems.id, existing.id)
-                                ));
-                            if (conflict) {
-                                throw new Error(JSON.stringify(buildItemError(index, 'SINGLETON_CONTENT_ITEM_EXISTS', `Singleton content type '${contentType.slug}' already uses content item ${conflict.id}`)));
-                            }
-
-                            const reservedBy = singletonAssignments.get(targetContentTypeId);
-                            if (reservedBy !== undefined && reservedBy !== existing.id) {
-                                throw new Error(JSON.stringify(buildItemError(index, 'SINGLETON_CONTENT_ITEM_EXISTS', `Singleton content type '${contentType.slug}' is already targeted by content item ${reservedBy}.`)));
-                            }
-                            singletonAssignments.set(targetContentTypeId, existing.id);
-                        }
-
-                        await tx.insert(contentItemVersions).values({
-                            contentItemId: existing.id,
-                            version: existing.version,
-                            data: existing.data,
-                            status: existing.status,
-                            createdAt: existing.updatedAt
-                        });
-
-                        const [updated] = await tx.update(contentItems)
-                            .set({
-                                ...updateData,
-                                version: existing.version + 1,
-                                updatedAt: new Date()
-                            })
-                            .where(and(eq(contentItems.id, item.id), eq(contentItems.domainId, domainId)))
-                            .returning();
-
-                        output.push({
-                            index,
-                            ok: true,
-                            id: updated.id,
-                            version: updated.version
-                        });
-                    }
-
-                    return output;
-                });
-
-                for (const row of results) {
-                    const id = row.id;
-                    if (typeof id === 'number') {
-                        await logAudit(domainId, 'update', 'content_item', id, { batch: true, mode: 'atomic' });
-                    }
-                }
-
-                return okJson({
-                    atomic: true,
-                    results
-                });
-            } catch (error) {
-                const message = error instanceof Error ? error.message : String(error);
-                try {
-                    return err(`BATCH_ATOMIC_FAILED: ${JSON.stringify(JSON.parse(message))}`);
-                } catch {
-                    return err(`BATCH_ATOMIC_FAILED: ${message}`);
-                }
-            }
-        }
-
-        const results: Array<Record<string, unknown>> = [];
-        for (const [index, item] of items.entries()) {
-            const validated = await validateInput(item, index);
-            if (!validated.ok) {
-                results.push(validated.error);
-                continue;
-            }
-
-            const result = await db.transaction(async (tx) => {
-                await tx.insert(contentItemVersions).values({
-                    contentItemId: validated.existing.id,
-                    version: validated.existing.version,
-                    data: validated.existing.data,
-                    status: validated.existing.status,
-                    createdAt: validated.existing.updatedAt
-                });
-
-                const [updated] = await tx.update(contentItems)
-                    .set({
-                        ...validated.updateData,
-                        version: validated.existing.version + 1,
-                        updatedAt: new Date()
-                    })
-                    .where(and(eq(contentItems.id, validated.existing.id), eq(contentItems.domainId, domainId)))
-                    .returning();
-
-                return updated;
-            });
-
-            await logAudit(domainId, 'update', 'content_item', result.id, { batch: true, mode: 'partial' });
-
-            results.push({
-                index,
-                ok: true,
-                id: result.id,
-                version: result.version
-            });
-        }
-
-        return okJson({
-            atomic: false,
-            results
-        });
     }
     ));
 
@@ -3564,9 +3093,7 @@ server.tool(
                 return ok(`[Dry Run] Would delete content item ${id}`);
             }
 
-            const [deleted] = await db.delete(contentItems)
-                .where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId)))
-                .returning();
+            const deleted = await removeItem(db, domainId, id);
 
             if (!deleted) {
                 return err('Content item not found');
@@ -3622,7 +3149,7 @@ server.tool(
                 const results = await db.transaction(async (tx) => {
                     const rows: Array<Record<string, unknown>> = [];
                     for (const [index, id] of ids.entries()) {
-                        const [deleted] = await tx.delete(contentItems).where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId))).returning();
+                        const deleted = await removeItem(tx, domainId, id);
                         if (!deleted) {
                             throw new Error(JSON.stringify(buildItemError(index, 'CONTENT_ITEM_NOT_FOUND', `Content item ${id} not found`)));
                         }
@@ -3659,7 +3186,7 @@ server.tool(
 
         const results: Array<Record<string, unknown>> = [];
         for (const [index, id] of ids.entries()) {
-            const [deleted] = await db.delete(contentItems).where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId))).returning();
+            const deleted = await removeItem(db, domainId, id);
             if (!deleted) {
                 results.push(buildItemError(index, 'CONTENT_ITEM_NOT_FOUND', `Content item ${id} not found`));
                 continue;
@@ -3703,86 +3230,19 @@ server.tool(
     {
         id: z.number().describe('ID of the content item'),
         version: z.number().describe('Target version number to rollback to'),
+        expectedVersion: z.number().int().positive().optional(),
         dryRun: z.boolean().optional()
     },
-    withMCPPolicy('content.write', (args) => ({ type: 'content_item', id: args.id }), async ({ id, version, dryRun }, extra, domainId) => {
+    withMCPPolicy('content.write', (args) => ({ type: 'content_item', id: args.id }), async (args, extra, domainId) => {
         try {
-            const [currentItem] = await db.select().from(contentItems).where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId)));
-            if (!currentItem) {
-                return err('Content item not found');
-            }
-
-            const [targetVersion] = await db.select()
-                .from(contentItemVersions)
-                .where(and(eq(contentItemVersions.contentItemId, id), eq(contentItemVersions.version, version)));
-
-            if (!targetVersion) {
-                return err(TARGET_VERSION_NOT_FOUND);
-            }
-
-            const [contentType] = await db.select().from(contentTypes).where(and(eq(contentTypes.id, currentItem.contentTypeId), eq(contentTypes.domainId, domainId)));
-            if (!contentType) {
-                return err(`Content type ${currentItem.contentTypeId} not found`);
-            }
-
-            const contentFailure = await validateContentDataAgainstSchema(contentType.schema, targetVersion.data, domainId);
-            if (contentFailure) {
-                return err(validationFailureToText(contentFailure));
-            }
-
-            if (dryRun) {
-                return ok(`[Dry Run] Would rollback item ${id} to version ${version}`);
-            }
-
-            const result = await db.transaction(async (tx) => {
-                const [currentItem] = await tx.select().from(contentItems).where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId)));
-                if (!currentItem) {
-                    return null;
-                }
-
-                const [targetVersion] = await tx.select()
-                    .from(contentItemVersions)
-                    .where(and(eq(contentItemVersions.contentItemId, id), eq(contentItemVersions.version, version)));
-
-                if (!targetVersion) {
-                    throw new Error(TARGET_VERSION_NOT_FOUND);
-                }
-
-                await tx.insert(contentItemVersions).values({
-                    contentItemId: currentItem.id,
-                    version: currentItem.version,
-                    data: currentItem.data,
-                    status: currentItem.status,
-                    createdAt: currentItem.updatedAt
-                });
-
-                const [restored] = await tx.update(contentItems)
-                    .set({
-                        data: targetVersion.data,
-                        status: targetVersion.status,
-                        version: currentItem.version + 1,
-                        updatedAt: new Date()
-                    })
-                    .where(and(eq(contentItems.id, id), eq(contentItems.domainId, domainId)))
-                    .returning();
-
-                return restored;
-            });
-
-            if (!result) {
-                return err('Content item not found');
-            }
-
-            await logAudit(domainId, 'rollback', 'content_item', result.id, { from: result.version - 1, to: version });
-
-            return ok(`Rolled back item ${result.id} to version ${version} (new version ${result.version})`);
-
+            const result = await restoreItem({
+                domainId, actor: resolveMcpPrincipal(extra), requestId: String(extra.requestId ?? ''), dryRun: args.dryRun
+            }, args);
+            return args.dryRun ? ok(`[Dry Run] Would rollback item ${args.id} to version ${args.version}`)
+                : ok(`Rolled back item ${result.id} to version ${args.version} (new version ${result.version})`);
         } catch (error) {
-            const message = (error as Error).message;
-            if (message === TARGET_VERSION_NOT_FOUND) {
-                return err(TARGET_VERSION_NOT_FOUND);
-            }
-            return err(`Error rolling back: ${message}`);
+            return err(error instanceof ContentWriteError ? `${error.code}: ${error.message}. ${error.remediation}`
+                : `Error rolling back: ${(error as Error).message}`);
         }
     }
     ));

@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
     const dbMock = {
+        transaction: vi.fn(),
+        execute: vi.fn(),
         select: vi.fn(),
         insert: vi.fn(),
         update: vi.fn(),
@@ -32,6 +34,8 @@ import { processPendingJobs } from './jobs.js';
 
 describe('jobs service', () => {
     beforeEach(() => {
+        mocks.dbMock.transaction.mockImplementation(fn => fn(mocks.dbMock));
+        mocks.dbMock.execute.mockResolvedValue({ rowCount: 1 });
         mocks.dbMock.select.mockReset();
         mocks.dbMock.insert.mockReset();
         mocks.dbMock.update.mockReset();
@@ -605,7 +609,7 @@ describe('jobs service', () => {
             domainId: 1,
             contentItemId: 145,
             workflowTransitionId: 77,
-        });
+        }, mocks.dbMock);
         expect(updateCalls[1]).toEqual(expect.objectContaining({
             status: 'succeeded',
             result: expect.objectContaining({

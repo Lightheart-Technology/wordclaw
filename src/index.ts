@@ -56,7 +56,7 @@ const start = async () => {
 
                 accessEventsWorker.stop();
                 paymentReconciliationWorker.stop();
-                jobsWorker.stop();
+                await jobsWorker.stop();
                 clearInterval(retentionTimer);
                 if (isExperimentalAgentRunsEnabled()) {
                     agentRunWorker.stop();

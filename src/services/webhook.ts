@@ -39,7 +39,7 @@ import { db } from '../db/index.js';
 import { webhooks } from '../db/schema.js';
 import type { AuditEventPayload } from './event-bus.js';
 import { logAudit } from './audit.js';
-import { enqueueAuditWebhookJobs } from './jobs.js';
+import { enqueueWebhookJob } from './jobs.js';
 
 type CreateWebhookInput = {
     domainId: number;
@@ -94,20 +94,20 @@ function shouldDeliver(events: string[], payload: AuditEventPayload): boolean {
 
 export async function emitAuditWebhookEvents(domainId: number, payload: AuditEventPayload): Promise<void> {
     const targets = await db.select().from(webhooks).where(and(eq(webhooks.active, true), eq(webhooks.domainId, domainId)));
-    if (targets.length === 0) {
-        return;
-    }
+    const matchingTargets = targets.filter(hook => shouldDeliver(parseWebhookEvents(hook.events), payload));
+    if (!matchingTargets.length) return;
 
-    Promise.resolve().then(async () => {
-        const matchingTargets = targets.filter((hook) => shouldDeliver(parseWebhookEvents(hook.events), payload));
-        if (matchingTargets.length === 0) {
-            return;
-        }
-
-        await enqueueAuditWebhookJobs(domainId, payload as unknown as Record<string, unknown>);
-    }).catch(async (error) => {
+    try {
+        await db.transaction(async tx => {
+            for (const hook of matchingTargets) {
+                await enqueueWebhookJob({
+                    domainId, url: hook.url, secret: hook.secret, body: { ...payload }, source: 'audit',
+                }, tx);
+            }
+        });
+    } catch (error) {
         console.error('Background webhook job enqueue failed', error);
-        await Promise.allSettled(targets.map((hook) => logAudit(
+        await Promise.allSettled(matchingTargets.map((hook) => logAudit(
             domainId,
             'update',
             'webhook',
@@ -124,7 +124,7 @@ export async function emitAuditWebhookEvents(domainId: number, payload: AuditEve
             undefined,
             true
         )));
-    });
+    }
 }
 
 export async function createWebhook(input: CreateWebhookInput) {

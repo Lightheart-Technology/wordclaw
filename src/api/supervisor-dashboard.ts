@@ -49,43 +49,21 @@ export const supervisorDashboardRoutes: FastifyPluginAsync = async (server: Fast
         const yesterday = new Date();
         yesterday.setDate(yesterday.getDate() - 1);
 
-        const recentLogs = await db
-            .select()
-            .from(auditLogs)
-            .where(and(eq(auditLogs.domainId, domainId), gt(auditLogs.createdAt, yesterday)));
+        const [activitySummary] = await db.select({
+            creates: sql<number>`count(*) filter (where ${auditLogs.action} = 'create')::int`,
+            updates: sql<number>`count(*) filter (where ${auditLogs.action} = 'update')::int`,
+            deletes: sql<number>`count(*) filter (where ${auditLogs.action} = 'delete')::int`,
+            rollbacks: sql<number>`count(*) filter (where ${auditLogs.action} = 'rollback')::int`,
+            activeActors: sql<number>`count(distinct coalesce(nullif(${auditLogs.actorId}, ''), 'api_key:' || ${auditLogs.userId}))::int`,
+        }).from(auditLogs).where(and(eq(auditLogs.domainId, domainId), gt(auditLogs.createdAt, yesterday)));
 
-        const activitySummary = {
-            creates: recentLogs.filter(l => l.action === 'create').length,
-            updates: recentLogs.filter(l => l.action === 'update').length,
-            deletes: recentLogs.filter(l => l.action === 'delete').length,
-            rollbacks: recentLogs.filter(l => l.action === 'rollback').length,
-            activeActors: new Set(
-                recentLogs
-                    .map((log) => log.actorId ?? (log.userId ? `api_key:${log.userId}` : null))
-                    .filter((actor): actor is string => Boolean(actor))
-            ).size
-        };
+        const [paymentSummary] = await db.select({
+            settledTotal: sql`coalesce(sum(${payments.amountSatoshis}) filter (where ${payments.status} = 'paid'), 0)`.mapWith(Number),
+            settledCount: sql<number>`count(*) filter (where ${payments.status} = 'paid')::int`,
+            pendingTotal: sql`coalesce(sum(${payments.amountSatoshis}) filter (where ${payments.status} = 'pending'), 0)`.mapWith(Number),
+            pendingCount: sql<number>`count(*) filter (where ${payments.status} = 'pending')::int`,
+        }).from(payments).where(eq(payments.domainId, domainId));
 
-        const paidPayments = await db
-            .select()
-            .from(payments)
-            .where(and(eq(payments.domainId, domainId), eq(payments.status, 'paid')));
-        const pendingPayments = await db
-            .select()
-            .from(payments)
-            .where(and(eq(payments.domainId, domainId), eq(payments.status, 'pending')));
-
-        const paymentSummary: {
-            settledTotal: number;
-            settledCount: number;
-            pendingTotal: number;
-            pendingCount: number;
-        } = {
-            settledTotal: paidPayments.reduce((acc, curr) => acc + curr.amountSatoshis, 0),
-            settledCount: paidPayments.length,
-            pendingTotal: pendingPayments.reduce((acc, curr) => acc + curr.amountSatoshis, 0),
-            pendingCount: pendingPayments.length
-        };
         let agentRunSummary: {
             queue: {
                 backlog: number;

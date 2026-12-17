@@ -8,7 +8,7 @@ import apiRoutes from '../api/routes.js';
 import { deliveryRoutes } from '../api/studio.js';
 import { createApiKey } from '../services/api-key.js';
 import { buildSupervisorPrincipal } from '../services/actor-identity.js';
-import { inStudio, pruneStudioAudit } from '../services/studio-store.js';
+import { inStudio, readStudio, pruneStudioAudit } from '../services/studio-store.js';
 import { idempotencyPlugin } from '../middleware/idempotency.js';
 
 const app = Fastify();
@@ -52,6 +52,14 @@ describe('Studio API', () => {
         vi.unstubAllEnvs();
         await app.close();
         await pool.query('DELETE FROM domains WHERE id=ANY($1)', [domains]);
+    });
+
+    it('serves usage without queuing behind a writer in the same domain', async () => {
+        const actor = buildSupervisorPrincipal(1, domains[0]);
+        await inStudio(actor, async () => {
+            const result = await readStudio(actor, store => store.usage());
+            expect(result.subscription?.active).toBe(true);
+        });
     });
 
     it('requires an admin, reserves plan management for the platform and rejects invalid input', async () => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { buildServer } from './server.js';
@@ -263,12 +264,13 @@ describe('buildServer', () => {
     it('serves built supervisor assets instead of falling back to index.html', async () => {
         process.env.NODE_ENV = 'development';
 
-        const assetDir = path.join(process.cwd(), 'ui/build/_app/test-assets');
+        const uiBuildRoot = fs.mkdtempSync(path.join(tmpdir(), 'wc-static-'));
+        const assetDir = path.join(uiBuildRoot, '_app/test-assets');
         const assetPath = path.join(assetDir, 'server-test.js');
         fs.mkdirSync(assetDir, { recursive: true });
         fs.writeFileSync(assetPath, 'console.log("server test asset");\n', 'utf8');
 
-        const app = await buildServer();
+        const app = await buildServer({ uiBuildRoot });
 
         try {
             const response = await app.inject({
@@ -281,14 +283,16 @@ describe('buildServer', () => {
             expect(response.body).toContain('server test asset');
         } finally {
             await app.close();
-            fs.rmSync(assetPath, { force: true });
+            fs.rmSync(uiBuildRoot, { recursive: true, force: true });
         }
     });
 
     it('falls back to index.html for supervisor app routes', async () => {
         process.env.NODE_ENV = 'development';
 
-        const app = await buildServer();
+        const uiBuildRoot = fs.mkdtempSync(path.join(tmpdir(), 'wc-fallback-'));
+        fs.writeFileSync(path.join(uiBuildRoot, 'index.html'), '<!doctype html><title>Supervisor</title>');
+        const app = await buildServer({ uiBuildRoot });
 
         try {
             const response = await app.inject({
@@ -301,6 +305,7 @@ describe('buildServer', () => {
             expect(response.body).toContain('<!doctype html>');
         } finally {
             await app.close();
+            fs.rmSync(uiBuildRoot, { recursive: true, force: true });
         }
     });
 });

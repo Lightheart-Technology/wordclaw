@@ -23,11 +23,23 @@ const planColumns = `tier, expires_at AS "expiresAt", monthly_budget_cents AS "m
 
 // Serialize writes per tenant. A cursor can never advance past a still uncommitted
 // change in that tenant. Budget checks and revision writes share the same lock.
-export async function inStudio<T>(actor: ActorPrincipal, fn: (store: StudioStore) => Promise<T>) {
+export function inStudio<T>(actor: ActorPrincipal, fn: (store: StudioStore) => Promise<T>) {
+    return studioTransaction(actor, fn, false);
+}
+
+type StudioReader = Pick<StudioStore, 'usage' | 'history' | 'catalog' | 'feed' | 'requirePlan'>;
+
+export function readStudio<T>(actor: ActorPrincipal, fn: (store: StudioReader) => Promise<T>) {
+    return studioTransaction(actor, fn, true);
+}
+
+async function studioTransaction<T>(actor: ActorPrincipal, fn: (store: StudioStore) => Promise<T>, readOnly: boolean) {
     const client = await pool.connect();
     try {
-        await client.query('BEGIN');
-        const result = await client.query('SELECT id FROM domains WHERE id=$1 FOR UPDATE', [actor.domainId]);
+        await client.query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN');
+        const result = await client.query(readOnly
+            ? 'SELECT id FROM domains WHERE id=$1'
+            : 'SELECT id FROM domains WHERE id=$1 FOR UPDATE', [actor.domainId]);
         if (!result.rowCount) problem(404, 'DOMAIN_UNKNOWN', 'Unknown domain.');
         const value = await fn(new StudioStore(client, actor));
         await client.query('COMMIT');
@@ -63,22 +75,33 @@ export class StudioStore {
         return rows[0];
     }
 
-    async usage() {
+    private async subscription() {
         const { rows } = await this.db.query<Plan & { active: boolean }>(
             `SELECT ${planColumns} FROM studio_subscriptions WHERE domain_id=$1`, [this.domain]);
+        return rows[0] ?? null;
+    }
+
+    async usage() {
+        const subscription = await this.subscription();
         const stats = await this.db.query<{ renders: number; spentCents: number }>(
             `SELECT count(*)::int AS renders, coalesce(sum(charged_cents),0)::int AS "spentCents"
              FROM studio_revisions WHERE domain_id=$1 AND kind='document' AND origin IS NOT NULL
              AND created_at >= date_trunc('month',now(),'UTC')`, [this.domain]);
-        return { subscription: rows[0] ?? null, ...stats.rows[0] };
+        return { subscription, ...stats.rows[0] };
     }
 
     async requirePlan(plus = false) {
-        const usage = await this.usage();
-        if (!usage.subscription?.active || (plus && usage.subscription.tier !== 'plus')) {
+        const plan = await this.subscription();
+        if (!plan?.active || (plus && plan.tier !== 'plus')) {
             problem(403, 'STUDIO_PLAN', plus ? 'An active Plus plan is required.' : 'An active subscription is required.');
         }
-        return usage;
+        return plan;
+    }
+
+    async currentDocumentVersion(name: string) {
+        const { rows } = await this.db.query<{version: number}>(`SELECT version FROM studio_revisions
+            WHERE domain_id=$1 AND kind='document' AND slug=$2 ORDER BY version DESC LIMIT 1`, [this.domain, name]);
+        return rows[0]?.version;
     }
 
     async history(kind: Kind, name: string, before: number) {
@@ -108,7 +131,8 @@ export class StudioStore {
     }
 
     async render(input: z.infer<typeof produce>) {
-        const { subscription: plan, spentCents } = await this.requirePlan();
+        const { subscription: plan, spentCents } = await this.usage();
+        if (!plan?.active) problem(403, 'STUDIO_PLAN', 'An active subscription is required.');
         if (spentCents + plan.renderCents > plan.monthlyBudgetCents) {
             problem(409, 'BUDGET_EXCEEDED', 'Monthly production budget exhausted.');
         }

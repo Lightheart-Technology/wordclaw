@@ -18,7 +18,7 @@ export type JobsWorkerStatus = {
 
 export class JobsWorker {
     private interval: NodeJS.Timeout | null = null;
-    private running = false;
+    private activeSweep: Promise<number> | null = null;
     private intervalMs = 30_000;
     private maxJobsPerSweep = 25;
     private lastSweepStartedAt: Date | null = null;
@@ -47,22 +47,26 @@ export class JobsWorker {
         console.log(`[JobsWorker] Started, running every ${this.intervalMs}ms`);
     }
 
-    stop() {
-        if (!this.interval) {
-            return;
+    async stop() {
+        if (this.interval) {
+            clearInterval(this.interval);
+            this.interval = null;
         }
-
-        clearInterval(this.interval);
-        this.interval = null;
-        console.log('[JobsWorker] Stopped');
+        // The caller of runSweep handles errors. Drain before closing PostgreSQL.
+        await this.activeSweep?.catch(() => undefined);
     }
 
     async runSweep(maxJobsPerSweep = 25): Promise<number> {
-        if (this.running) {
-            return 0;
+        if (this.activeSweep) return 0;
+        this.activeSweep = this.processSweep(maxJobsPerSweep);
+        try {
+            return await this.activeSweep;
+        } finally {
+            this.activeSweep = null;
         }
+    }
 
-        this.running = true;
+    private async processSweep(maxJobsPerSweep: number) {
         this.lastSweepStartedAt = new Date();
         try {
             const processedJobs = await processPendingJobs(maxJobsPerSweep);
@@ -79,15 +83,13 @@ export class JobsWorker {
                 at: this.lastSweepCompletedAt,
             };
             throw error;
-        } finally {
-            this.running = false;
         }
     }
 
     getStatus(): JobsWorkerStatus {
         return {
             started: this.interval !== null,
-            sweepInProgress: this.running,
+            sweepInProgress: this.activeSweep !== null,
             intervalMs: this.intervalMs,
             maxJobsPerSweep: this.maxJobsPerSweep,
             lastSweepStartedAt: this.lastSweepStartedAt?.toISOString() ?? null,

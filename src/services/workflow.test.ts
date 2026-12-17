@@ -652,6 +652,7 @@ describe('workflow service', () => {
             },
         }));
         expect(mocks.updateContentItemMock).toHaveBeenCalledWith(18, 7, {
+            expectedVersion: 3,
             data: JSON.stringify({
                 title: 'Draft proposal',
                 brief: 'Need clearer rollout detail',

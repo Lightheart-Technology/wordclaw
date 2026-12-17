@@ -1,4 +1,6 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { insertItem } from './content-revisions.js';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 
 import { db } from '../db/index.js';
 import { contentItems, contentTypes, formDefinitions, workflowTransitions, workflows } from '../db/schema.js';
@@ -1089,94 +1091,112 @@ export async function submitFormDefinition(domainId: number, slug: string, input
     }
     const intakeAssetReferences = extractAssetReferencesFromContent(targetContentType.schema, serializedData);
 
-    const [item] = await db.insert(contentItems).values({
-        domainId,
-        contentTypeId: form.contentTypeId,
-        data: serializedData,
-        status: form.submissionStatus,
-    }).returning();
-
-    let reviewTaskId: number | null = null;
-    if (form.workflowTransitionId) {
-        const task = await WorkflowService.submitForReview({
-            domainId,
-            contentItemId: item.id,
-            workflowTransitionId: form.workflowTransitionId,
-        });
-        reviewTaskId = task.id;
+    const workforceAgent = form.draftGeneration?.workforceAgentId
+        ? await getWorkforceAgentById(domainId, form.draftGeneration.workforceAgentId)
+        : null;
+    if (form.draftGeneration?.workforceAgentId && (!workforceAgent || !workforceAgent.active)) {
+        throw new FormServiceError(
+            'Draft generation workforce agent is unavailable',
+            'FORM_DRAFT_GENERATION_WORKFORCE_AGENT_UNAVAILABLE',
+            `The referenced workforce agent ${form.draftGeneration?.workforceAgentId} is missing or inactive. Update the form to use an active agent before accepting submissions.`,
+            409,
+        );
     }
 
-    let draftGenerationJob: JobRecord | null = null;
-    if (form.draftGeneration) {
-        const workforceAgent = form.draftGeneration.workforceAgentId
-            ? await getWorkforceAgentById(domainId, form.draftGeneration.workforceAgentId)
-            : null;
-        if (form.draftGeneration.workforceAgentId && (!workforceAgent || !workforceAgent.active)) {
-            throw new FormServiceError(
-                'Draft generation workforce agent is unavailable',
-                'FORM_DRAFT_GENERATION_WORKFORCE_AGENT_UNAVAILABLE',
-                `The referenced workforce agent ${form.draftGeneration.workforceAgentId} is missing or inactive. Update the form to use an active agent before accepting submissions.`,
-                409,
-            );
+    const key = input.request.headers?.['idempotency-key'];
+    return db.transaction(async tx => {
+        if (typeof key === 'string' && key.trim()) {
+            const digest = createHash('sha256').update(key.trim()).digest('hex');
+            const receipt = await tx.execute(sql`
+                INSERT INTO form_submission_keys (domain_id, form_id, key_hash)
+                VALUES (${domainId}, ${form.id}, ${digest})
+                ON CONFLICT DO NOTHING RETURNING form_id
+            `);
+            if (!receipt.rowCount) throw new FormServiceError(
+                'Submission already accepted', 'FORM_ALREADY_SUBMITTED',
+                'Check the existing submission before sending a new request.', 409);
+        }
+        let item = await insertItem(tx, {
+            domainId,
+            contentTypeId: form.contentTypeId,
+            data: serializedData,
+            status: form.submissionStatus,
+        });
+
+        let reviewTaskId: number | null = null;
+        if (form.workflowTransitionId) {
+            const task = await WorkflowService.submitForReview({
+                domainId,
+                contentItemId: item.id,
+                workflowTransitionId: form.workflowTransitionId,
+            }, tx);
+            reviewTaskId = task.id;
+            // A review can advance the revision before we build the receipt and webhook.
+            [item] = await tx.select().from(contentItems).where(and(
+                eq(contentItems.domainId, domainId), eq(contentItems.id, item.id)
+            ));
         }
 
-        const draftProvider = workforceAgent?.provider ?? form.draftGeneration.provider;
-        const draftSoul = workforceAgent?.soul ?? form.draftGeneration.agentSoul;
-        draftGenerationJob = await enqueueDraftGenerationJob({
-            domainId,
-            formId: form.id,
-            formSlug: form.slug,
-            intakeContentItemId: item.id,
-            intakeData: mergedData,
-            intakeAssetReferences,
-            targetContentTypeId: form.draftGeneration.targetContentTypeId,
-            workforceAgentId: workforceAgent?.id ?? form.draftGeneration.workforceAgentId ?? null,
-            workforceAgentSlug: workforceAgent?.slug ?? form.draftGeneration.workforceAgentSlug ?? null,
-            workforceAgentName: workforceAgent?.name ?? form.draftGeneration.workforceAgentName ?? null,
-            workforceAgentPurpose: workforceAgent?.purpose ?? form.draftGeneration.workforceAgentPurpose ?? null,
-            agentSoul: draftSoul,
-            fieldMap: form.draftGeneration.fieldMap,
-            defaultData: form.draftGeneration.defaultData,
-            postGenerationWorkflowTransitionId: form.draftGeneration.postGenerationWorkflowTransitionId,
-            provider: draftProvider,
-        });
-    }
+        let draftGenerationJob: JobRecord | null = null;
+        if (form.draftGeneration) {
+            const draftProvider = workforceAgent?.provider ?? form.draftGeneration.provider;
+            const draftSoul = workforceAgent?.soul ?? form.draftGeneration.agentSoul;
+            draftGenerationJob = await enqueueDraftGenerationJob({
+                domainId,
+                formId: form.id,
+                formSlug: form.slug,
+                intakeContentItemId: item.id,
+                intakeData: mergedData,
+                intakeAssetReferences,
+                targetContentTypeId: form.draftGeneration.targetContentTypeId,
+                workforceAgentId: workforceAgent?.id ?? form.draftGeneration.workforceAgentId ?? null,
+                workforceAgentSlug: workforceAgent?.slug ?? form.draftGeneration.workforceAgentSlug ?? null,
+                workforceAgentName: workforceAgent?.name ?? form.draftGeneration.workforceAgentName ?? null,
+                workforceAgentPurpose: workforceAgent?.purpose ?? form.draftGeneration.workforceAgentPurpose ?? null,
+                agentSoul: draftSoul,
+                fieldMap: form.draftGeneration.fieldMap,
+                defaultData: form.draftGeneration.defaultData,
+                postGenerationWorkflowTransitionId: form.draftGeneration.postGenerationWorkflowTransitionId,
+                provider: draftProvider,
+            }, tx);
+        }
 
-    if (internalConfig?.webhookUrl) {
-        await enqueueWebhookJob({
-            domainId,
-            url: internalConfig.webhookUrl,
-            secret: normalizeOptionalString(internalConfig.webhookSecret) ?? null,
-            source: 'form',
-            body: {
-                event: 'form.submitted',
-                form: {
-                    id: form.id,
-                    slug: form.slug,
-                    name: form.name,
-                    contentTypeId: form.contentTypeId,
-                    contentTypeSlug: form.contentTypeSlug,
+        if (internalConfig?.webhookUrl) {
+            await enqueueWebhookJob({
+                domainId,
+                url: internalConfig.webhookUrl,
+                secret: normalizeOptionalString(internalConfig.webhookSecret) ?? null,
+                source: 'form',
+                body: {
+                    event: 'form.submitted',
+                    form: {
+                        id: form.id,
+                        slug: form.slug,
+                        name: form.name,
+                        contentTypeId: form.contentTypeId,
+                        contentTypeSlug: form.contentTypeSlug,
+                    },
+                    submission: {
+                        contentItemId: item.id,
+                        status: item.status,
+                        reviewTaskId,
+                        draftGenerationJobId: draftGenerationJob?.id ?? null,
+                        data: mergedData,
+                    },
+                    request: {
+                        ip: input.request.ip ?? null,
+                        userAgent: input.request.userAgent ?? null,
+                        requestId: input.request.requestId ?? null,
+                    },
                 },
-                submission: {
-                    contentItemId: item.id,
-                    status: item.status,
-                    reviewTaskId,
-                    draftGenerationJobId: draftGenerationJob?.id ?? null,
-                    data: mergedData,
-                },
-                request: {
-                    ip: input.request.ip ?? null,
-                    userAgent: input.request.userAgent ?? null,
-                    requestId: input.request.requestId ?? null,
-                },
-            },
-        });
-    }
+            }, tx);
+        }
 
-    return {
-        form,
-        item,
-        reviewTaskId,
-        draftGenerationJob,
-    };
+        return {
+            form,
+            item,
+            reviewTaskId,
+            draftGenerationJob,
+        };
+    });
 }

@@ -267,6 +267,27 @@
       "when": 1797481200000,
       "tag": "0037_studio",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797484800000,
+      "tag": "0038_revision_integrity",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797488400000,
+      "tag": "0039_form_submission_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797492000000,
+      "tag": "0040_latest_publication",
+      "breakpoints": true
     }
   ]
 }

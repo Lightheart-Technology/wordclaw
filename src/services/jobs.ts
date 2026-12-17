@@ -1,9 +1,11 @@
+import { revise, insertItem } from './content-revisions.js';
+import { finishClaim, ownsClaim, recoverInterruptedJobs, renewClaim } from './job-claims.js';
 import crypto from 'node:crypto';
 
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
 
-import { db } from '../db/index.js';
-import { contentItems, contentItemVersions, contentTypes, formDefinitions, jobs, webhooks, workflows } from '../db/schema.js';
+import { db, type Transaction, type Writer } from '../db/index.js';
+import { contentItems, contentTypes, formDefinitions, jobs, workflows } from '../db/schema.js';
 import { logAudit } from './audit.js';
 import { getAiProviderSecretConfig } from './ai-provider-config.js';
 import { getAsset, readAssetContent } from './assets.js';
@@ -476,11 +478,18 @@ async function resolveDraftGenerationAttachments(
     return attachments;
 }
 
-async function runOutboundWebhookJob(payload: OutboundWebhookJobPayload) {
+class UncertainExternalOutcome extends Error {
+    constructor(cause: unknown) {
+        super('Verify external outcome before resubmitting. ' + (cause instanceof Error ? cause.message : String(cause)), { cause });
+    }
+}
+
+async function runOutboundWebhookJob(payload: OutboundWebhookJobPayload, jobId: number) {
     const body = JSON.stringify(payload.body);
     const headers: Record<string, string> = {
         'content-type': 'application/json',
         ...(payload.headers ?? {}),
+        'idempotency-key': 'wordclaw-webhook-' + jobId,
     };
 
     if (payload.secret) {
@@ -496,7 +505,7 @@ async function runOutboundWebhookJob(payload: OutboundWebhookJobPayload) {
             headers,
             body,
             signal: controller.signal,
-        });
+        }).catch(error => { throw new UncertainExternalOutcome(error); });
 
         if (!response.ok) {
             const text = await response.text().catch(() => '');
@@ -514,8 +523,8 @@ async function runOutboundWebhookJob(payload: OutboundWebhookJobPayload) {
     }
 }
 
-async function runContentStatusTransitionJob(domainId: number, payload: ContentStatusTransitionJobPayload) {
-    const [item] = await db.select()
+async function runContentStatusTransitionJob(tx: Transaction, domainId: number, payload: ContentStatusTransitionJobPayload) {
+    const [item] = await tx.select()
         .from(contentItems)
         .where(and(
             eq(contentItems.id, payload.contentItemId),
@@ -526,7 +535,7 @@ async function runContentStatusTransitionJob(domainId: number, payload: ContentS
         throw new Error(`Content item ${payload.contentItemId} not found in domain ${domainId}.`);
     }
 
-    const [contentType] = await db.select()
+    const [contentType] = await tx.select()
         .from(contentTypes)
         .where(and(
             eq(contentTypes.id, item.contentTypeId),
@@ -537,7 +546,7 @@ async function runContentStatusTransitionJob(domainId: number, payload: ContentS
         throw new Error(`Content type ${item.contentTypeId} not found in domain ${domainId}.`);
     }
 
-    const [activeWorkflow] = await db.select({ id: workflows.id })
+    const [activeWorkflow] = await tx.select({ id: workflows.id })
         .from(workflows)
         .where(and(
             eq(workflows.domainId, domainId),
@@ -557,40 +566,7 @@ async function runContentStatusTransitionJob(domainId: number, payload: ContentS
         };
     }
 
-    const updated = await db.transaction(async (tx) => {
-        await tx.insert(contentItemVersions).values({
-            contentItemId: item.id,
-            version: item.version,
-            data: item.data,
-            status: item.status,
-            createdAt: item.updatedAt,
-        });
-
-        const [next] = await tx.update(contentItems)
-            .set({
-                status: payload.targetStatus,
-                version: item.version + 1,
-                updatedAt: new Date(),
-            })
-            .where(and(
-                eq(contentItems.id, item.id),
-                eq(contentItems.domainId, domainId),
-            ))
-            .returning();
-
-        if (!next) {
-            throw new Error(`Content item ${item.id} could not be updated.`);
-        }
-
-        return next;
-    });
-
-    if (updated.status === 'published') {
-        EmbeddingService.syncItemEmbeddings(domainId, updated.id).catch(console.error);
-    } else {
-        EmbeddingService.deleteItemEmbeddings(domainId, updated.id).catch(console.error);
-    }
-
+    const updated = await revise(tx, item, { status: payload.targetStatus });
     return {
         skipped: false,
         contentItemId: updated.id,
@@ -679,6 +655,9 @@ async function runDraftGenerationJob(domainId: number, payload: DraftGenerationJ
         provider,
         providerProvisioning,
         workforceAgent,
+    }).catch(error => {
+        if (provider.type !== 'deterministic') throw new UncertainExternalOutcome(error);
+        throw error;
     });
 
     const serializedData = JSON.stringify(generation.data);
@@ -688,75 +667,81 @@ async function runDraftGenerationJob(domainId: number, payload: DraftGenerationJ
         domainId,
     );
     if (validationFailure) {
-        throw new Error(`${validationFailure.code}: ${validationFailure.remediation}`);
+        const error = new Error(`${validationFailure.code}: ${validationFailure.remediation}`);
+        if (provider.type !== 'deterministic') throw new UncertainExternalOutcome(error);
+        throw error;
     }
 
-    const [created] = await db.insert(contentItems).values({
-        domainId,
-        contentTypeId: payload.targetContentTypeId,
-        data: serializedData,
-        status: 'draft',
-    }).returning();
-
-    await logAudit(domainId, 'create', 'content_item', created.id, {
-        source: 'draft_generation_job',
-        provenance: generation.provenance,
-        contentVersion: created.version,
-        formId: payload.formId,
-        formSlug: payload.formSlug,
-        intakeContentItemId: payload.intakeContentItemId,
-        targetContentTypeId: payload.targetContentTypeId,
-        workforceAgentId: workforceAgent?.id ?? null,
-        workforceAgentSlug: workforceAgent?.slug ?? null,
-        workforceAgentName: workforceAgent?.name ?? null,
-        agentSoul: payload.agentSoul,
-        fieldMap: explicitFieldMap,
-        attachments: attachments.map((attachment) => ({
-            assetId: attachment.assetId,
-            path: attachment.path,
-            mimeType: attachment.mimeType,
-            originalFilename: attachment.originalFilename,
-        })),
-        provider: generation.provider,
-        strategy: generation.strategy,
-    });
-
-    let reviewTaskId: number | null = null;
-    let generatedStatus = created.status;
-    if (payload.postGenerationWorkflowTransitionId) {
-        const task = await WorkflowService.submitForReview({
+    // Provider calls run before the transaction. Only the current claim may persist the draft.
+    return async (tx: Transaction) => {
+        const created = await insertItem(tx, {
             domainId,
-            contentItemId: created.id,
-            workflowTransitionId: payload.postGenerationWorkflowTransitionId,
+            contentTypeId: payload.targetContentTypeId,
+            data: serializedData,
+            status: 'draft',
         });
-        reviewTaskId = task.id;
-        generatedStatus = 'in_review';
-    }
 
-    return {
-        generatedContentItemId: created.id,
-        generatedStatus,
-        reviewTaskId,
-        intakeContentItemId: payload.intakeContentItemId,
-        targetContentTypeId: payload.targetContentTypeId,
-        workforceAgentId: workforceAgent?.id ?? null,
-        workforceAgentSlug: workforceAgent?.slug ?? null,
-        workforceAgentName: workforceAgent?.name ?? null,
-        agentSoul: payload.agentSoul,
-        fieldMap: explicitFieldMap,
-        attachments: attachments.map((attachment) => ({
-            assetId: attachment.assetId,
-            path: attachment.path,
-            mimeType: attachment.mimeType,
-            originalFilename: attachment.originalFilename,
-        })),
-        provider: generation.provider,
-        strategy: generation.strategy,
+        const audit = () => logAudit(domainId, 'create', 'content_item', created.id, {
+            source: 'draft_generation_job',
+            provenance: generation.provenance,
+            contentVersion: created.version,
+            formId: payload.formId,
+            formSlug: payload.formSlug,
+            intakeContentItemId: payload.intakeContentItemId,
+            targetContentTypeId: payload.targetContentTypeId,
+            workforceAgentId: workforceAgent?.id ?? null,
+            workforceAgentSlug: workforceAgent?.slug ?? null,
+            workforceAgentName: workforceAgent?.name ?? null,
+            agentSoul: payload.agentSoul,
+            fieldMap: explicitFieldMap,
+            attachments: attachments.map((attachment) => ({
+                assetId: attachment.assetId,
+                path: attachment.path,
+                mimeType: attachment.mimeType,
+                originalFilename: attachment.originalFilename,
+            })),
+            provider: generation.provider,
+            strategy: generation.strategy,
+        });
+
+        let reviewTaskId: number | null = null;
+        let generatedStatus = created.status;
+        if (payload.postGenerationWorkflowTransitionId) {
+            const task = await WorkflowService.submitForReview({
+                domainId,
+                contentItemId: created.id,
+                workflowTransitionId: payload.postGenerationWorkflowTransitionId,
+            }, tx);
+            reviewTaskId = task.id;
+            generatedStatus = 'in_review';
+        }
+
+        const result = {
+            generatedContentItemId: created.id,
+            generatedStatus,
+            reviewTaskId,
+            intakeContentItemId: payload.intakeContentItemId,
+            targetContentTypeId: payload.targetContentTypeId,
+            workforceAgentId: workforceAgent?.id ?? null,
+            workforceAgentSlug: workforceAgent?.slug ?? null,
+            workforceAgentName: workforceAgent?.name ?? null,
+            agentSoul: payload.agentSoul,
+            fieldMap: explicitFieldMap,
+            attachments: attachments.map((attachment) => ({
+                assetId: attachment.assetId,
+                path: attachment.path,
+                mimeType: attachment.mimeType,
+                originalFilename: attachment.originalFilename,
+            })),
+            provider: generation.provider,
+            strategy: generation.strategy,
+        };
+        return { result, audit };
     };
 }
 
-async function loadDraftGenerationWebhookTarget(domainId: number, formId: number) {
-    const [target] = await db.select({
+async function loadDraftGenerationWebhookTarget(tx: Transaction, domainId: number, formId: number) {
+    const [target] = await tx.select({
         id: formDefinitions.id,
         slug: formDefinitions.slug,
         name: formDefinitions.name,
@@ -782,7 +767,7 @@ async function loadDraftGenerationWebhookTarget(domainId: number, formId: number
     };
 }
 
-async function enqueueDraftGenerationNotificationWebhook(input: {
+async function enqueueDraftGenerationNotificationWebhook(tx: Transaction, input: {
     domainId: number;
     jobId: number;
     attempts: number;
@@ -791,7 +776,7 @@ async function enqueueDraftGenerationNotificationWebhook(input: {
     result?: DraftGenerationNotificationResult;
     error?: string;
 }) {
-    const target = await loadDraftGenerationWebhookTarget(input.domainId, input.payload.formId);
+    const target = await loadDraftGenerationWebhookTarget(tx, input.domainId, input.payload.formId);
     if (!target) {
         return null;
     }
@@ -843,26 +828,11 @@ async function enqueueDraftGenerationNotificationWebhook(input: {
                     }),
             },
         },
-    });
+    }, tx);
 }
 
-async function executeJob(row: JobRecord) {
-    const kind = parseJobKind(row.kind);
-    const payload = parsePayload(kind, row.payload);
-
-    if (kind === 'outbound_webhook') {
-        return runOutboundWebhookJob(payload as OutboundWebhookJobPayload);
-    }
-
-    if (kind === 'draft_generation') {
-        return runDraftGenerationJob(row.domainId, payload as DraftGenerationJobPayload);
-    }
-
-    return runContentStatusTransitionJob(row.domainId, payload as ContentStatusTransitionJobPayload);
-}
-
-export async function createJob<K extends JobKind>(input: CreateJobInput<K>) {
-    const [created] = await db.insert(jobs).values({
+export async function createJob<K extends JobKind>(input: CreateJobInput<K>, writer: Writer = db) {
+    const [created] = await writer.insert(jobs).values({
         domainId: input.domainId,
         kind: input.kind,
         queue: normalizeJobQueue(input.queue, input.kind),
@@ -904,7 +874,7 @@ export async function enqueueWebhookJob(input: {
     source?: 'audit' | 'form';
     runAt?: Date;
     maxAttempts?: number;
-}) {
+}, writer: Writer = db) {
     return createJob({
         domainId: input.domainId,
         kind: 'outbound_webhook',
@@ -918,7 +888,7 @@ export async function enqueueWebhookJob(input: {
         queue: 'webhooks',
         runAt: input.runAt,
         maxAttempts: input.maxAttempts ?? 4,
-    });
+    }, writer);
 }
 
 export async function enqueueDraftGenerationJob(input: {
@@ -940,7 +910,7 @@ export async function enqueueDraftGenerationJob(input: {
     postGenerationWorkflowTransitionId?: number | null;
     runAt?: Date;
     maxAttempts?: number;
-}) {
+}, writer: Writer = db) {
     return createJob({
         domainId: input.domainId,
         kind: 'draft_generation',
@@ -964,50 +934,7 @@ export async function enqueueDraftGenerationJob(input: {
         queue: 'drafts',
         runAt: input.runAt,
         maxAttempts: input.maxAttempts ?? 3,
-    });
-}
-
-export async function enqueueAuditWebhookJobs(domainId: number, payload: Record<string, unknown>) {
-    const targets = await db.select()
-        .from(webhooks)
-        .where(and(
-            eq(webhooks.active, true),
-            eq(webhooks.domainId, domainId),
-        ));
-
-    if (targets.length === 0) {
-        return [];
-    }
-
-    const action = typeof payload.action === 'string' ? payload.action : '';
-    const entityType = typeof payload.entityType === 'string' ? payload.entityType : '';
-    const eventCandidates = new Set<string>([
-        `${entityType}.${action}`,
-        `audit.${action}`,
-    ]);
-
-    const matchingTargets = targets.filter((target) => {
-        const events = target.events
-            .split('|')
-            .map((entry) => entry.trim())
-            .filter(Boolean);
-
-        return events.includes('*') || events.some((event) => eventCandidates.has(event));
-    });
-
-    if (matchingTargets.length === 0) {
-        return [];
-    }
-
-    return Promise.all(
-        matchingTargets.map((target) => enqueueWebhookJob({
-            domainId,
-            url: target.url,
-            secret: target.secret,
-            body: payload,
-            source: 'audit',
-        })),
-    );
+    }, writer);
 }
 
 export async function listJobs(domainId: number, options: ListJobsOptions = {}) {
@@ -1055,13 +982,81 @@ export async function cancelJob(domainId: number, id: number) {
     return updated ?? null;
 }
 
-export async function processPendingJobs(maxJobsPerSweep = 25): Promise<number> {
+async function executeClaim(job: JobRecord) {
+    const { domainId, id: jobId, attempts, maxAttempts } = job;
+    const kind = parseJobKind(job.kind);
+    const payload = parsePayload(kind, job.payload);
+    const persistDraft = kind === 'draft_generation'
+        ? await runDraftGenerationJob(domainId, payload as DraftGenerationJobPayload)
+        : null;
+    const delivery = kind === 'outbound_webhook'
+        ? await runOutboundWebhookJob(payload as OutboundWebhookJobPayload, jobId)
+        : null;
+    const afterCommit = await finishClaim(job, async tx => {
+        const draft = await persistDraft?.(tx);
+        const transition = kind === 'content_status_transition'
+            ? await runContentStatusTransitionJob(tx, domainId, payload as ContentStatusTransitionJobPayload)
+            : null;
+        const result = draft?.result ?? transition ?? delivery;
+        await tx.update(jobs).set({
+            status: 'succeeded', result, lastError: null, completedAt: new Date(), updatedAt: new Date()
+        }).where(ownsClaim(job));
+        if (draft) {
+            await enqueueDraftGenerationNotificationWebhook(tx, {
+                domainId, jobId, attempts, maxAttempts, payload: payload as DraftGenerationJobPayload,
+                result: draft.result,
+            });
+            return draft.audit;
+        }
+        if (transition && !transition.skipped) {
+            return () => transition.status === 'published'
+                ? EmbeddingService.syncItemEmbeddings(domainId, transition.contentItemId)
+                : EmbeddingService.deleteItemEmbeddings(domainId, transition.contentItemId);
+        }
+    }).catch(error => {
+        // An external call already completed. A local failure cannot undo it.
+        const provider = kind === 'draft_generation' && (payload as DraftGenerationJobPayload).provider;
+        if (delivery || (provider && provider.type !== 'deterministic')) throw new UncertainExternalOutcome(error);
+        throw error;
+    });
+    if (afterCommit) {
+        try { await afterCommit(); }
+        catch (error) { console.error('Post-commit action failed', jobId, error); }
+    }
+}
+
+async function recordFailure(job: JobRecord, error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    const retry = !(error instanceof UncertainExternalOutcome) && job.attempts < job.maxAttempts;
+    await finishClaim(job, async tx => {
+        await tx.update(jobs).set({
+            status: retry ? 'queued' : 'failed',
+            runAt: retry ? computeRetryRunAt(job.attempts) : job.runAt,
+            lastError: message, completedAt: retry ? null : new Date(), updatedAt: new Date()
+        }).where(ownsClaim(job));
+        if (!retry && job.kind === 'draft_generation') {
+            try {
+                const payload = parseDraftGenerationPayload(job.payload);
+                await tx.transaction(inner => enqueueDraftGenerationNotificationWebhook(inner, {
+                    domainId: job.domainId, jobId: job.id, attempts: job.attempts,
+                    maxAttempts: job.maxAttempts, payload, error: message,
+                }));
+            } catch (notificationError) {
+                console.error('Failed to enqueue draft generation failure webhook', notificationError);
+            }
+        }
+    });
+}
+
+export async function processPendingJobs(maxJobsPerSweep = 25, domainId?: number): Promise<number> {
+    await recoverInterruptedJobs(new Date(), domainId);
     const now = new Date();
     const candidates = await db.select()
         .from(jobs)
         .where(and(
             eq(jobs.status, 'queued'),
             lte(jobs.runAt, now),
+            domainId === undefined ? undefined : eq(jobs.domainId, domainId),
         ))
         .orderBy(asc(jobs.runAt), asc(jobs.id))
         .limit(Math.max(1, Math.min(maxJobsPerSweep, 100)));
@@ -1078,6 +1073,8 @@ export async function processPendingJobs(maxJobsPerSweep = 25): Promise<number> 
             })
             .where(and(
                 eq(jobs.id, candidate.id),
+                eq(jobs.attempts, candidate.attempts),
+                lte(jobs.runAt, now),
                 eq(jobs.status, 'queued'),
             ))
             .returning();
@@ -1088,58 +1085,13 @@ export async function processPendingJobs(maxJobsPerSweep = 25): Promise<number> 
 
         processed += 1;
 
+        const stopRenewal = renewClaim(claimed);
         try {
-            const result = await executeJob(claimed);
-            await db.update(jobs)
-                .set({
-                    status: 'succeeded',
-                    result,
-                    lastError: null,
-                    completedAt: new Date(),
-                    updatedAt: new Date(),
-                })
-                .where(eq(jobs.id, claimed.id));
-
-            if (parseJobKind(claimed.kind) === 'draft_generation') {
-                const payload = parseDraftGenerationPayload(claimed.payload);
-                await enqueueDraftGenerationNotificationWebhook({
-                    domainId: claimed.domainId,
-                    jobId: claimed.id,
-                    attempts: claimed.attempts,
-                    maxAttempts: claimed.maxAttempts,
-                    payload,
-                    result: result as DraftGenerationNotificationResult,
-                }).catch((notificationError) => {
-                    console.error('Failed to enqueue draft generation completion webhook', notificationError);
-                });
-            }
+            await executeClaim(claimed);
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            const shouldRetry = claimed.attempts < claimed.maxAttempts;
-
-            await db.update(jobs)
-                .set({
-                    status: shouldRetry ? 'queued' : 'failed',
-                    runAt: shouldRetry ? computeRetryRunAt(claimed.attempts) : claimed.runAt,
-                    lastError: message,
-                    completedAt: shouldRetry ? null : new Date(),
-                    updatedAt: new Date(),
-                })
-                .where(eq(jobs.id, claimed.id));
-
-            if (!shouldRetry && parseJobKind(claimed.kind) === 'draft_generation') {
-                const payload = parseDraftGenerationPayload(claimed.payload);
-                await enqueueDraftGenerationNotificationWebhook({
-                    domainId: claimed.domainId,
-                    jobId: claimed.id,
-                    attempts: claimed.attempts,
-                    maxAttempts: claimed.maxAttempts,
-                    payload,
-                    error: message,
-                }).catch((notificationError) => {
-                    console.error('Failed to enqueue draft generation failure webhook', notificationError);
-                });
-            }
+            await recordFailure(claimed, error);
+        } finally {
+            stopRenewal();
         }
     }
 

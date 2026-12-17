@@ -1,7 +1,8 @@
+import { revise } from './content-revisions.js';
 import { and, eq, lte, ne } from 'drizzle-orm';
 
 import { db } from '../db/index.js';
-import { contentItems, contentItemVersions } from '../db/schema.js';
+import { contentItems } from '../db/schema.js';
 import { logAudit } from './audit.js';
 import { getContentLifecycleSchemaConfig, type ContentLifecycleSchemaConfig } from './content-schema.js';
 
@@ -25,25 +26,7 @@ async function archiveContentItemForLifecycle(
     archivedAt: Date,
 ) {
     const result = await db.transaction(async (tx) => {
-        await tx.insert(contentItemVersions).values({
-            contentItemId: item.id,
-            version: item.version,
-            data: item.data,
-            status: item.status,
-            createdAt: item.updatedAt,
-        });
-
-        const [updated] = await tx.update(contentItems)
-            .set({
-                status: config.archiveStatus,
-                version: item.version + 1,
-                updatedAt: archivedAt,
-            })
-            .where(and(
-                eq(contentItems.id, item.id),
-                eq(contentItems.domainId, item.domainId),
-            ))
-            .returning();
+        const updated = await revise(tx, item, { status: config.archiveStatus }, archivedAt);
 
         return updated ?? null;
     });

@@ -67,10 +67,10 @@ describe('drizzle migration helpers', () => {
         expect(tags).toContain('0037_studio');
     });
 
-    it('loads repo migrations through the studio migration', () => {
+    it('loads repo migrations through the latest publication migration', () => {
         const repoMigrations = readDrizzleMigrations(getDefaultMigrationsFolder());
 
-        expect(repoMigrations.at(-1)?.tag).toBe('0037_studio');
+        expect(repoMigrations.at(-1)?.tag).toBe('0040_latest_publication');
     });
 
     it('formats baseline guidance with the latest tag by default', () => {

@@ -7,7 +7,7 @@ First off, thank you for considering contributing to WordClaw! It's people like 
 1. **Fork the repository** and clone it locally.
 2. **Install dependencies:** `npm install`
 3. **Database setup:** WordClaw uses PostgreSQL and pgvector. See the [Getting Started Tutorial](doc/tutorials/getting-started.md) for detailed environment setup instructions.
-4. **Run migrations:** `npm run db:setup`
+4. **Run migrations:** `npm run db:migrate`
 5. **Start the dev server:** `npm run dev`
 
 ## Good First Issues

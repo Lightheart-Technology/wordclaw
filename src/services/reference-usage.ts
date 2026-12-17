@@ -1,6 +1,6 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
 
-import { db } from '../db/index.js';
+import { db, type Transaction } from '../db/index.js';
 import { contentItems, contentItemVersions, contentTypes } from '../db/schema.js';
 import { extractAssetReferencesFromContent, extractContentReferencesFromContent } from './content-schema.js';
 
@@ -31,8 +31,8 @@ type CandidateContentType = {
     schema: string;
 };
 
-async function loadReferenceCandidateTypes(domainId: number): Promise<CandidateContentType[]> {
-    return db.select({
+async function loadReferenceCandidateTypes(tx: Transaction, domainId: number): Promise<CandidateContentType[]> {
+    return tx.select({
         id: contentTypes.id,
         name: contentTypes.name,
         slug: contentTypes.slug,
@@ -49,82 +49,51 @@ async function collectReferenceUsage(
     domainId: number,
     extractMatches: (schemaText: string, dataText: string) => ReferenceCarrier[]
 ): Promise<ReferenceUsageSummary> {
-    const candidateTypes = await loadReferenceCandidateTypes(domainId);
-    if (candidateTypes.length === 0) {
-        return {
-            activeReferences: [],
-            historicalReferences: []
+    return db.transaction(async tx => {
+        const types = await loadReferenceCandidateTypes(tx, domainId);
+        const byId = new Map(types.map(type => [type.id, type]));
+        const result: ReferenceUsageSummary = { activeReferences: [], historicalReferences: [] };
+        if (!types.length) return result;
+        const scope = and(eq(contentItems.domainId, domainId), inArray(contentItems.contentTypeId, [...byId.keys()]));
+
+        // Only matching paths survive each page. Both scans see the same snapshot.
+        const pageSize = 250;
+        const scan = async (target: ReferenceUsage[], load: (after?: number) => Promise<Array<{
+            id: number; contentItemId: number; contentTypeId: number; version: number; data: string;
+            status?: string; contentItemVersionId?: number;
+        }>>) => {
+            let after: number | undefined;
+            for (;;) {
+                const rows = await load(after);
+                for (const { id, data, ...row } of rows) {
+                    const type = byId.get(row.contentTypeId);
+                    if (!type) continue;
+                    for (const { path } of extractMatches(type.schema, data)) {
+                        target.push({ ...row, contentTypeName: type.name, contentTypeSlug: type.slug, path });
+                    }
+                }
+                if (rows.length < pageSize) return;
+                after = rows[rows.length - 1].id;
+            }
         };
-    }
+        await scan(result.activeReferences, after => tx.select({
+            id: contentItems.id, contentItemId: contentItems.id, contentTypeId: contentItems.contentTypeId,
+            status: contentItems.status, version: contentItems.version, data: contentItems.data,
+        }).from(contentItems)
+            .where(and(scope, after === undefined ? undefined : gt(contentItems.id, after)))
+            .orderBy(asc(contentItems.id)).limit(pageSize));
 
-    const schemaByTypeId = new Map(candidateTypes.map((contentType) => [contentType.id, contentType]));
-    const contentTypeIds = candidateTypes.map((contentType) => contentType.id);
+        await scan(result.historicalReferences, after => tx.select({
+            id: contentItemVersions.id, contentItemVersionId: contentItemVersions.id,
+            contentItemId: contentItemVersions.contentItemId, contentTypeId: contentItems.contentTypeId,
+            version: contentItemVersions.version, data: contentItemVersions.data,
+        }).from(contentItemVersions)
+            .innerJoin(contentItems, eq(contentItemVersions.contentItemId, contentItems.id))
+            .where(and(scope, after === undefined ? undefined : gt(contentItemVersions.id, after)))
+            .orderBy(asc(contentItemVersions.id)).limit(pageSize));
 
-    const currentRows = await db.select({
-        contentItemId: contentItems.id,
-        contentTypeId: contentItems.contentTypeId,
-        status: contentItems.status,
-        version: contentItems.version,
-        data: contentItems.data
-    })
-        .from(contentItems)
-        .where(and(
-            eq(contentItems.domainId, domainId),
-            inArray(contentItems.contentTypeId, contentTypeIds)
-        ));
-
-    const historicalRows = await db.select({
-        contentItemVersionId: contentItemVersions.id,
-        contentItemId: contentItemVersions.contentItemId,
-        version: contentItemVersions.version,
-        data: contentItemVersions.data,
-        contentTypeId: contentItems.contentTypeId
-    })
-        .from(contentItemVersions)
-        .innerJoin(contentItems, eq(contentItemVersions.contentItemId, contentItems.id))
-        .where(and(
-            eq(contentItems.domainId, domainId),
-            inArray(contentItems.contentTypeId, contentTypeIds)
-        ));
-
-    const activeReferences = currentRows.flatMap((row) => {
-        const contentType = schemaByTypeId.get(row.contentTypeId);
-        if (!contentType) {
-            return [];
-        }
-
-        return extractMatches(contentType.schema, row.data).map((reference) => ({
-            contentItemId: row.contentItemId,
-            contentTypeId: row.contentTypeId,
-            contentTypeName: contentType.name,
-            contentTypeSlug: contentType.slug,
-            path: reference.path,
-            version: row.version,
-            status: row.status
-        }));
-    });
-
-    const historicalReferences = historicalRows.flatMap((row) => {
-        const contentType = schemaByTypeId.get(row.contentTypeId);
-        if (!contentType) {
-            return [];
-        }
-
-        return extractMatches(contentType.schema, row.data).map((reference) => ({
-            contentItemId: row.contentItemId,
-            contentItemVersionId: row.contentItemVersionId,
-            contentTypeId: row.contentTypeId,
-            contentTypeName: contentType.name,
-            contentTypeSlug: contentType.slug,
-            path: reference.path,
-            version: row.version
-        }));
-    });
-
-    return {
-        activeReferences,
-        historicalReferences
-    };
+        return result;
+    }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 }
 
 export async function findAssetUsage(domainId: number, assetId: number): Promise<ReferenceUsageSummary> {

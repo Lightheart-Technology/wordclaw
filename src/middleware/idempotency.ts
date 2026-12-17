@@ -69,7 +69,8 @@ const plugin: FastifyPluginAsync<IdempotencyOptions> = async (server, options) =
         const method = request.method.toUpperCase();
         // Studio uses per-domain optimistic revisions. Never replay a share
         // capability or a saved document from the global pre-auth cache.
-        if (!CACHEABLE_METHODS.has(method) || request.routeOptions.url?.startsWith('/api/v1/studio/')) {
+        if (!CACHEABLE_METHODS.has(method) || request.routeOptions.url?.startsWith('/api/v1/studio/')
+            || request.routeOptions.url?.endsWith('/public/forms/:slug/submissions')) {
             return;
         }
 

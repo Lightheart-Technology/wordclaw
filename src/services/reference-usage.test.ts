@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
     const dbMock = {
-        select: vi.fn()
+        select: vi.fn(),
+        transaction: vi.fn()
     };
 
     return {
@@ -18,16 +19,13 @@ import { findAssetUsage, findContentItemUsage } from './reference-usage.js';
 
 function mockSelectResults(...results: unknown[]) {
     const queue = [...results];
+    mocks.dbMock.transaction.mockImplementation(fn => fn(mocks.dbMock));
     mocks.dbMock.select.mockImplementation(() => {
         const next = queue.shift() ?? [];
-        return {
-            from: () => ({
-                where: vi.fn().mockResolvedValue(next),
-                innerJoin: () => ({
-                    where: vi.fn().mockResolvedValue(next)
-                })
-            })
-        };
+        const where = () => Object.assign(Promise.resolve(next), {
+            orderBy: () => ({ limit: () => Promise.resolve(next) }),
+        });
+        return { from: () => ({ where, innerJoin: () => ({ where }) }) };
     });
 }
 

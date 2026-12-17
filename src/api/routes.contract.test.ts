@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => {
     const dbMock = {
         select: vi.fn(),
+        get selectDistinctOn() { return this.select; },
         execute: vi.fn(),
         insert: vi.fn(),
         update: vi.fn(),
@@ -4145,6 +4146,7 @@ describe('API Route Contracts', () => {
     });
 
     it('accepts unauthenticated public form submissions when domainId is provided', async () => {
+        mocks.dbMock.transaction.mockImplementation(fn => fn(mocks.dbMock));
         process.env.AUTH_REQUIRED = 'true';
         delete process.env.ALLOW_INSECURE_LOCAL_ADMIN;
         const app = await buildServer();

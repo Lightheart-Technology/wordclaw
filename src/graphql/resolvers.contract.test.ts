@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => {
     const dbMock = {
         select: vi.fn(),
+        get selectDistinctOn() { return this.select; },
         insert: vi.fn(),
         update: vi.fn(),
         delete: vi.fn(),

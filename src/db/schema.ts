@@ -1,4 +1,5 @@
-import { pgTable, serial, text, timestamp, integer, boolean, jsonb, index, uniqueIndex, vector } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { primaryKey, pgTable, serial, text, timestamp, integer, boolean, jsonb, index, uniqueIndex, vector } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
     id: serial('id').primaryKey(),
@@ -56,7 +57,11 @@ export const contentItemVersions = pgTable('content_item_versions', {
     data: text('data').notNull(),
     status: text('status').notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, table => ({
+    latestPublished: index('content_item_latest_published').on(table.contentItemId, table.version.desc(), table.id.desc())
+        .where(sql`${table.status} = 'published'`),
+    uniqueVersion: uniqueIndex('content_item_version_unique').on(table.contentItemId, table.version),
+}));
 
 export const auditLogs = pgTable('audit_logs', {
     id: serial('id').primaryKey(),
@@ -319,6 +324,12 @@ export const formDefinitions = pgTable('form_definitions', {
     };
 });
 
+export const formSubmissionKeys = pgTable('form_submission_keys', {
+    domainId: integer('domain_id').references(() => domains.id, { onDelete: 'cascade' }).notNull(),
+    formId: integer('form_id').references(() => formDefinitions.id, { onDelete: 'cascade' }).notNull(),
+    keyHash: text('key_hash').notNull(),
+}, table => [primaryKey({ columns: [table.domainId, table.formId, table.keyHash] })]);
+
 export const jobs = pgTable('jobs', {
     id: serial('id').primaryKey(),
     domainId: integer('domain_id').references(() => domains.id, { onDelete: 'cascade' }).notNull(),
@@ -338,6 +349,7 @@ export const jobs = pgTable('jobs', {
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => {
     return {
+        jobsClaimExpiry: index('jobs_claim_expiry').on(table.claimedAt).where(sql`${table.status} = 'running'`),
         jobsDomainStatusRunAtIdx: index('jobs_domain_status_run_at_idx').on(table.domainId, table.status, table.runAt),
         jobsKindRunAtIdx: index('jobs_kind_run_at_idx').on(table.kind, table.runAt),
         jobsQueueStatusIdx: index('jobs_queue_status_idx').on(table.queue, table.status),

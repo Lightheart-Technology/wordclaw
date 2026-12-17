@@ -1,4 +1,5 @@
-import { db } from '../db/index.js';
+import { revise } from './content-revisions.js';
+import { db, type Writer } from '../db/index.js';
 import {
     workflows,
     workflowTransitions,
@@ -658,8 +659,9 @@ async function transitionContentItemStatus(
     domainId: number,
     contentItemId: number,
     nextStatus: string,
+    writer: Writer = db,
 ) {
-    return db.transaction(async (tx) => {
+    return writer.transaction(async (tx) => {
         const [item] = await tx.select()
             .from(contentItems)
             .where(and(
@@ -679,25 +681,7 @@ async function transitionContentItemStatus(
             };
         }
 
-        await tx.insert(contentItemVersions).values({
-            contentItemId: item.id,
-            version: item.version,
-            data: item.data,
-            status: item.status,
-            createdAt: item.updatedAt,
-        });
-
-        const [updatedItem] = await tx.update(contentItems)
-            .set({
-                status: nextStatus,
-                version: item.version + 1,
-                updatedAt: new Date(),
-            })
-            .where(and(
-                eq(contentItems.id, contentItemId),
-                eq(contentItems.domainId, domainId),
-            ))
-            .returning();
+        const updatedItem = await revise(tx, item, { status: nextStatus });
 
         if (!updatedItem) {
             throw new Error('CONTENT_ITEM_NOT_FOUND_OR_UNMATCHED_DOMAIN');
@@ -875,7 +859,12 @@ export class WorkflowService {
         };
     }
 
-    static async submitForReview(context: WorkflowTransitionContext) {
+    static async submitForReview(context: WorkflowTransitionContext, writer?: Writer) {
+        if (!writer) return db.transaction(tx => this.createReviewTask(context, tx));
+        return this.createReviewTask(context, writer);
+    }
+
+    private static async createReviewTask(context: WorkflowTransitionContext, writer: Writer) {
         const {
             domainId,
             contentItemId,
@@ -887,7 +876,7 @@ export class WorkflowService {
         } = context;
 
         // 1. Fetch transition requirements and ensure it belongs to the domain
-        const results = await db.select({ transition: workflowTransitions })
+        const results = await writer.select({ transition: workflowTransitions })
             .from(workflowTransitions)
             .innerJoin(workflows, eq(workflowTransitions.workflowId, workflows.id))
             .where(and(
@@ -913,7 +902,7 @@ export class WorkflowService {
         }
 
         // 3. Close out any existing pending review tasks for this content item safely
-        await db.update(reviewTasks)
+        await writer.update(reviewTasks)
             .set({ status: 'rejected' })
             .where(and(
                 eq(reviewTasks.contentItemId, contentItemId),
@@ -924,7 +913,7 @@ export class WorkflowService {
         const assigneeIdentity = resolveActorIdentityRef(assignee);
 
         // 4. Create the new review task
-        const [newTask] = await db.insert(reviewTasks).values({
+        const [newTask] = await writer.insert(reviewTasks).values({
             domainId,
             contentItemId,
             workflowTransitionId,
@@ -939,7 +928,7 @@ export class WorkflowService {
 
         // 5. Mark the live item as under review while the task is pending.
         // The target state is only applied after an approval decision.
-        await transitionContentItemStatus(domainId, contentItemId, 'in_review');
+        await transitionContentItemStatus(domainId, contentItemId, 'in_review', writer);
 
         return newTask;
     }
@@ -952,58 +941,53 @@ export class WorkflowService {
     ) {
         const task = await authorizePendingReviewTask(domainId, taskId, authPrincipal);
 
-        const [updatedTask] = await db.update(reviewTasks)
-            .set({
-                status: decision,
-                updatedAt: new Date()
-            })
-            .where(and(eq(reviewTasks.id, taskId), eq(reviewTasks.domainId, domainId)))
-            .returning();
+        const { updatedTask, change } = await db.transaction(async tx => {
+            const [updatedTask] = await tx.update(reviewTasks)
+                .set({ status: decision, updatedAt: new Date() })
+                .where(and(eq(reviewTasks.id, taskId), eq(reviewTasks.domainId, domainId),
+                    eq(reviewTasks.status, 'pending')))
+                .returning();
+            if (!updatedTask) throw new WorkflowServiceError(
+                'The review task was already decided.', 'INVALID_REVIEW_TASK_STATE_OR_NOT_FOUND',
+                'Refresh the approval queue before retrying.', 409);
+            if (decision !== 'approved') return { updatedTask, change: null };
 
-        let notificationContext: DraftGenerationReviewWebhookContext | null = null;
-
-        if (decision === 'approved') {
-            // Find the ultimate target state
-            const tResults = await db.select()
-                .from(workflowTransitions)
+            const [transition] = await tx.select().from(workflowTransitions)
                 .where(eq(workflowTransitions.id, task.workflowTransitionId));
-            const transition = tResults[0];
+            if (!transition) throw new Error('WORKFLOW_TRANSITION_NOT_FOUND_OR_CROSS_TENANT');
+            const transitionResult = await transitionContentItemStatus(
+                domainId, task.contentItemId, transition.toState, tx);
+            return { updatedTask, change: { transition, transitionResult } };
+        });
 
-            // Advance the content item to the approved state
-            if (transition) {
-                const transitionResult = await transitionContentItemStatus(
-                    domainId,
-                    task.contentItemId,
-                    transition.toState,
-                );
-
-                // If the target state is published, dynamically generate vector embeddings
-                if (transition.toState === 'published') {
-                    // Fire and forget to avoid stalling the HTTP response
-                    EmbeddingService.syncItemEmbeddings(domainId, task.contentItemId).catch(console.error);
-                } else if (transitionResult.changed) {
-                    EmbeddingService.deleteItemEmbeddings(domainId, task.contentItemId).catch(console.error);
-                }
-
-                await logAudit(
-                    domainId,
-                    'update',
-                    'content_item',
-                    task.contentItemId,
-                    {
-                        source: 'workflow_review_decision',
-                        reviewTaskId: task.id,
-                        workflowTransitionId: transition.id,
-                        decision,
-                        previousStatus: transition.fromState,
-                        status: transition.toState,
-                    },
-                    toAuditActor(authPrincipal),
-                );
+        if (change) {
+            const { transition, transitionResult } = change;
+            // If the target state is published, dynamically generate vector embeddings
+            if (transition.toState === 'published') {
+                // Fire and forget to avoid stalling the HTTP response
+                EmbeddingService.syncItemEmbeddings(domainId, task.contentItemId).catch(console.error);
+            } else if (transitionResult.changed) {
+                EmbeddingService.deleteItemEmbeddings(domainId, task.contentItemId).catch(console.error);
             }
+
+            await logAudit(
+                domainId,
+                'update',
+                'content_item',
+                task.contentItemId,
+                {
+                    source: 'workflow_review_decision',
+                    reviewTaskId: task.id,
+                    workflowTransitionId: transition.id,
+                    decision,
+                    previousStatus: transition.fromState,
+                    status: transition.toState,
+                },
+                toAuditActor(authPrincipal),
+            );
         }
 
-        notificationContext = await loadDraftGenerationReviewWebhookContext(domainId, task.contentItemId);
+        const notificationContext = await loadDraftGenerationReviewWebhookContext(domainId, task.contentItemId);
         if (notificationContext) {
             try {
                 await enqueueWebhookJob({
@@ -1167,6 +1151,7 @@ export class WorkflowService {
         }
 
         const updated = await updateContentItem(task.contentItemId, domainId, {
+            expectedVersion: revisionContext.generated.version,
             data: serializedData,
             status: revisionContext.generated.status,
         });

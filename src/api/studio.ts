@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool } from '../db/index.js';
 import { type ActorPrincipal, hasAdministrativeScope, isPlatformAdminPrincipal } from '../services/actor-identity.js';
 import { deliveryPage, issueDelivery, problem, produce, readDelivery, slug, subscription, write } from '../services/studio.js';
-import { inStudio } from '../services/studio-store.js';
+import { inStudio, readStudio } from '../services/studio-store.js';
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
     const result = schema.safeParse(value);
@@ -36,7 +36,7 @@ export async function studioRoutes(server: FastifyInstance) {
         return inStudio(actor, store => store.subscribe(plan));
     });
 
-    server.get('/usage', request => inStudio(admin(request), store => store.usage()));
+    server.get('/usage', request => readStudio(admin(request), store => store.usage()));
 
     server.post('/revisions', async request => {
         const change = parse(write, request.body);
@@ -49,7 +49,7 @@ export async function studioRoutes(server: FastifyInstance) {
     server.get('/history/:kind/:slug', async request => {
         const { kind, slug: name } = parse(z.strictObject({ kind: kinds, slug }), request.params);
         const { before } = parse(z.strictObject({ before: z.coerce.number().pipe(positive).optional() }), request.query);
-        return inStudio(admin(request), store => store.history(kind, name, before ?? 2147483647));
+        return readStudio(admin(request), store => store.history(kind, name, before ?? 2147483647));
     });
 
     server.post('/render', async request => {
@@ -59,14 +59,14 @@ export async function studioRoutes(server: FastifyInstance) {
 
     server.get('/export', async (request, reply) => {
         const { after, tag } = parse(z.strictObject({ after: slug.optional(), tag: slug.optional() }), request.query);
-        const result = await inStudio(admin(request), store => store.catalog(after ?? '', tag));
+        const result = await readStudio(admin(request), store => store.catalog(after ?? '', tag));
         reply.header('Content-Disposition', 'attachment; filename="wordclaw-documents.json"');
         return result;
     });
 
     server.get('/sync', async request => {
         const { after } = parse(z.strictObject({ after: cursor.optional() }), request.query);
-        return inStudio(admin(request), async store => {
+        return readStudio(admin(request), async store => {
             await store.requirePlan(true);
             return store.feed(after ?? '0');
         });
@@ -90,8 +90,8 @@ export async function studioRoutes(server: FastifyInstance) {
         const input = parse(z.strictObject({ slug, version: positive }), request.body);
         return inStudio(actor, async store => {
             await store.requirePlan(true);
-            const [latest] = await store.history('document', input.slug, 2147483647);
-            if (!latest || latest.version !== input.version) problem(409, 'VERSION_CONFLICT', 'Select the latest version.');
+            const latest = await store.currentDocumentVersion(input.slug);
+            if (latest !== input.version) problem(409, 'VERSION_CONFLICT', 'Select the latest version.');
             const token = issueDelivery(actor.domainId, input.slug, input.version, process.env.STUDIO_DELIVERY_SECRET ?? '');
             await store.audit('preview', input);
             return { path: '/delivery/v1#' + token, expiresIn: 900 };

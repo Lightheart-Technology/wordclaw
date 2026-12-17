@@ -12623,6 +12623,11 @@ paths:
   "/api/public/forms/{slug}/submissions":
     post:
       parameters:
+      - name: Idempotency-Key
+        in: header
+        type: string
+        required: false
+        description: Reuse the key for retries of one submission. Accepted keys return 409 on reuse.
       - type: number
         required: true
         in: query
@@ -15062,6 +15067,9 @@ paths:
         schema:
           type: object
           properties:
+            expectedVersion:
+              type: integer
+              minimum: 1
             contentTypeId:
               type: number
             data:
@@ -16204,6 +16212,9 @@ paths:
           required:
           - version
           properties:
+            expectedVersion:
+              type: integer
+              minimum: 1
             version:
               type: number
       - type: number
@@ -16287,8 +16298,42 @@ paths:
                 description: Specific instructions for the AI agent to fix this error
                 type: string
               context: {}
+        '403':
+          description: The active workflow forbids the status change.
+          schema:
+            type: object
+            required:
+            - error
+            - code
+            - remediation
+            properties:
+              error:
+                type: string
+              code:
+                type: string
+              remediation:
+                description: Specific instructions for the AI agent to fix this error
+                type: string
+              context: {}
         '404':
           description: Default Response
+          schema:
+            type: object
+            required:
+            - error
+            - code
+            - remediation
+            properties:
+              error:
+                type: string
+              code:
+                type: string
+              remediation:
+                description: Specific instructions for the AI agent to fix this error
+                type: string
+              context: {}
+        '409':
+          description: The current version differs from the expected version.
           schema:
             type: object
             required:
@@ -16456,6 +16501,9 @@ paths:
                 properties:
                   id:
                     type: number
+                  expectedVersion:
+                    type: integer
+                    minimum: 1
                   contentTypeId:
                     type: number
                   data:
