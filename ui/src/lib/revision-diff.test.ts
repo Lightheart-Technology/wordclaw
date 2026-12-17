@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDiffEntries } from './revision-diff';
+import { buildDiffEntries } from '@lightheart/revisions';
 
 describe('revision comparison', () => {
     it('retains the changed suffix and the full values', () => {

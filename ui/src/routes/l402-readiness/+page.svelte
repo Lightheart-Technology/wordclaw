@@ -2,13 +2,15 @@
     import { fetchApi, ApiError } from "$lib/api";
     import { onMount } from "svelte";
     import { feedbackStore } from "$lib/ui-feedback.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
-    import ErrorBanner from "$lib/components/ErrorBanner.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Input from "$lib/components/ui/Input.svelte";
-    import Select from "$lib/components/ui/Select.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
+    import {
+        Badge,
+        Button,
+        ErrorBanner,
+        Input,
+        LoadingSpinner,
+        Select,
+        Surface,
+    } from "@lightheart/ui/svelte";
 
     let loading = $state(true);
     let saving = $state(false);

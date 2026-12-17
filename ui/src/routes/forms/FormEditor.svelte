@@ -4,15 +4,17 @@
     import { ApiError, fetchApi } from "$lib/api";
     import { feedbackStore } from "$lib/ui-feedback.svelte";
     import { formatJson } from "$lib/utils";
-    import ErrorBanner from "$lib/components/ErrorBanner.svelte";
+    import {
+        Badge,
+        Button,
+        ErrorBanner,
+        Input,
+        LoadingSpinner,
+        Select,
+        Surface,
+        Textarea,
+    } from "@lightheart/ui/svelte";
     import JsonCodeBlock from "$lib/components/JsonCodeBlock.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Input from "$lib/components/ui/Input.svelte";
-    import Select from "$lib/components/ui/Select.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
-    import Textarea from "$lib/components/ui/Textarea.svelte";
     import { Icon, ArrowPath, ArrowLeft, PaperAirplane, Trash } from "svelte-hero-icons";
 
     import type {

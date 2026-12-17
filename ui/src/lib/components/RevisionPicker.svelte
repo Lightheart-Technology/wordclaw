@@ -1,5 +1,5 @@
 <script lang="ts">
-    import Select from "./ui/Select.svelte";
+    import { Select } from "@lightheart/ui/svelte";
 
     let { versions, selected, onSelect }: {
         versions: readonly { version: number }[];

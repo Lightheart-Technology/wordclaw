@@ -1,6 +1,6 @@
 <script lang="ts">
     import { page } from "$app/stores";
-    import Badge from "$lib/components/ui/Badge.svelte";
+    import { Badge } from "@lightheart/ui/svelte";
 
     let { children } = $props();
 

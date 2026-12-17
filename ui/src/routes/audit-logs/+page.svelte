@@ -1,16 +1,18 @@
 <script lang="ts">
     import { fetchApi } from "$lib/api";
     import { onMount } from "svelte";
-    import DataTable from "$lib/components/DataTable.svelte";
+    import {
+        Badge,
+        Button,
+        DataTable,
+        ErrorBanner,
+        LoadingSpinner,
+        Select,
+        Surface,
+    } from "@lightheart/ui/svelte";
     import ActionBadge from "$lib/components/ActionBadge.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
-    import ErrorBanner from "$lib/components/ErrorBanner.svelte";
     import JsonCodeBlock from "$lib/components/JsonCodeBlock.svelte";
     import ActorIdentity from "$lib/components/ActorIdentity.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Select from "$lib/components/ui/Select.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
     import { Icon, ArrowPath } from "svelte-hero-icons";
 
     type AuditEvent = {

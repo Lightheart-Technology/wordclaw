@@ -3,17 +3,20 @@
     import { ApiError, fetchApi } from "$lib/api";
     import { formatDateTime, formatRelativeDate } from "$lib/format";
     import { feedbackStore } from "$lib/ui-feedback.svelte";
-    import DataTable from "$lib/components/DataTable.svelte";
-    import ErrorBanner from "$lib/components/ErrorBanner.svelte";
-    import PageHeader from "$lib/components/ui/PageHeader.svelte";
+    import {
+        Badge,
+        Button,
+        DataTable,
+        ErrorBanner,
+        Input,
+        LoadingSpinner,
+        PageHeader,
+        Select,
+        StatTile,
+        Surface,
+        Textarea,
+    } from "@lightheart/ui/svelte";
     import JsonCodeBlock from "$lib/components/JsonCodeBlock.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Input from "$lib/components/ui/Input.svelte";
-    import Select from "$lib/components/ui/Select.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
-    import Textarea from "$lib/components/ui/Textarea.svelte";
     import {
         Icon,
         ArrowPath,
@@ -428,22 +431,12 @@
                                     </Badge>
                                 </div>
                             </div>
-                            <div class="rounded-2xl border border-slate-200 px-4 py-4 dark:border-slate-700">
-                                <p class="text-xs uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
-                                    Sweeps
-                                </p>
-                                <p class="mt-2 text-2xl font-semibold text-slate-900 dark:text-white">
-                                    {workerStatus.totalSweeps}
-                                </p>
-                            </div>
-                            <div class="rounded-2xl border border-slate-200 px-4 py-4 dark:border-slate-700">
-                                <p class="text-xs uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
-                                    Jobs processed
-                                </p>
-                                <p class="mt-2 text-2xl font-semibold text-slate-900 dark:text-white">
-                                    {workerStatus.totalProcessedJobs}
-                                </p>
-                            </div>
+                            <StatTile label="Sweeps">
+                                {#snippet value()}{workerStatus?.totalSweeps}{/snippet}
+                            </StatTile>
+                            <StatTile label="Jobs processed">
+                                {#snippet value()}{workerStatus?.totalProcessedJobs}{/snippet}
+                            </StatTile>
                             <div class="rounded-2xl border border-slate-200 px-4 py-4 dark:border-slate-700">
                                 <p class="text-xs uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
                                     Last sweep

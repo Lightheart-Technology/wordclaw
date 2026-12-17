@@ -2,12 +2,14 @@
     import { goto } from "$app/navigation";
     import { onMount } from "svelte";
     import { fetchApi } from "$lib/api";
-    import DataTable from "$lib/components/DataTable.svelte";
-    import ErrorBanner from "$lib/components/ErrorBanner.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
+    import {
+        Badge,
+        Button,
+        DataTable,
+        ErrorBanner,
+        LoadingSpinner,
+        Surface,
+    } from "@lightheart/ui/svelte";
     import { Icon, ArrowPath, Plus } from "svelte-hero-icons";
 
     import type { FormDefinition } from "./formTypes";

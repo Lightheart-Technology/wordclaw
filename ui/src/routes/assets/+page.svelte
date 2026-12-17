@@ -4,17 +4,19 @@
     import { formatDateTime, formatRelativeDate, formatStatusLabel } from "$lib/format";
     import { feedbackStore } from "$lib/ui-feedback.svelte";
     import ActorIdentity from "$lib/components/ActorIdentity.svelte";
-    import DataTable from "$lib/components/DataTable.svelte";
-    import ErrorBanner from "$lib/components/ErrorBanner.svelte";
-    import PageHeader from "$lib/components/ui/PageHeader.svelte";
+    import {
+        Badge,
+        Button,
+        DataTable,
+        ErrorBanner,
+        Input,
+        LoadingSpinner,
+        PageHeader,
+        Select,
+        Surface,
+        Textarea,
+    } from "@lightheart/ui/svelte";
     import JsonCodeBlock from "$lib/components/JsonCodeBlock.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Input from "$lib/components/ui/Input.svelte";
-    import Select from "$lib/components/ui/Select.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
-    import Textarea from "$lib/components/ui/Textarea.svelte";
     import { Icon, ArrowPath, Plus, Trash, XMark } from "svelte-hero-icons";
 
     type AssetAccessMode = "public" | "signed" | "entitled";

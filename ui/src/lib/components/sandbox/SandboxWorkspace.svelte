@@ -7,16 +7,11 @@
         StepResult,
     } from "$lib/types/sandbox";
     import { deepParseJson } from "$lib/utils";
-    import ErrorBanner from "$lib/components/ErrorBanner.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
+    import { Badge, Button, ErrorBanner, LoadingSpinner, Select, Surface } from "@lightheart/ui/svelte";
     import JsonCodeBlock from "$lib/components/JsonCodeBlock.svelte";
     import StepTimeline from "$lib/components/sandbox/StepTimeline.svelte";
     import NarrationBlock from "$lib/components/sandbox/NarrationBlock.svelte";
     import StatusBadge from "$lib/components/sandbox/StatusBadge.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Select from "$lib/components/ui/Select.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
     import { engine } from "$lib/sandbox/engine.svelte";
     import { SCENARIOS } from "$lib/sandbox/scenarios";
 

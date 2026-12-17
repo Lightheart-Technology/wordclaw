@@ -17,6 +17,25 @@ The default supported supervisor workflow covers:
 
 Experimental pages such as Agent Sandbox, Payments, and L402 Readiness remain available for exploration or module operations, but they are outside the default product path.
 
+## Shared components
+
+Run `npm ci` in this directory to install the public packages pinned by the
+lockfile. No credentials or additional repositories are needed for the UI.
+
+- [@lightheart/ui](https://www.npmjs.com/package/@lightheart/ui) provides
+  form controls, badges, tables, feedback and layouts. Import Svelte components
+  from `@lightheart/ui/svelte` and shared types from `@lightheart/ui`.
+  Tailwind 4 scans the package through the CSS import in `src/routes/layout.css`.
+- [@lightheart/revisions](https://www.npmjs.com/package/@lightheart/revisions)
+  compares complete revisions for the approval and restore routes. WordClaw
+  controls access, status labels and presentation of full values.
+
+To update, install exact versions and commit both package files. From the
+repository root run `npm --prefix ui run check`, `npm run test:ui:coverage`
+and `npm --prefix ui run build`. Verify the approval queue, revision picker,
+form controls and theme variants. Revert the dependency and lockfile changes
+together for rollback.
+
 ## Local Development
 
 Run the backend first from the repository root:

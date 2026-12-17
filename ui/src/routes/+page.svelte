@@ -2,13 +2,10 @@
     import { fetchApi } from "$lib/api";
     import { formatDateTime, formatRelativeTime } from "$lib/format";
     import { onMount } from "svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
+    import { Badge, ErrorBanner, LoadingSpinner, Surface } from "@lightheart/ui/svelte";
     import StudioUsage from "$lib/components/StudioUsage.svelte";
-    import ErrorBanner from "$lib/components/ErrorBanner.svelte";
     import ActionBadge from "$lib/components/ActionBadge.svelte";
     import ActorIdentity from "$lib/components/ActorIdentity.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
     import {
         Icon,
         Check,

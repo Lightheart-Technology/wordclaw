@@ -5,9 +5,7 @@
         resolveContentLabel,
         resolveContentSubtitle,
     } from "$lib/content-label";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
+    import { Badge, Button, LoadingSpinner } from "@lightheart/ui/svelte";
     import {
         Icon,
         XMark,

@@ -4,13 +4,15 @@
     import { auth } from "$lib/auth.svelte";
     import { onMount } from "svelte";
     import { feedbackStore } from "$lib/ui-feedback.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
-    import PageHeader from "$lib/components/ui/PageHeader.svelte";
-    import DataTable from "$lib/components/DataTable.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Input from "$lib/components/ui/Input.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
+    import {
+        Badge,
+        Button,
+        DataTable,
+        Input,
+        LoadingSpinner,
+        PageHeader,
+        Surface,
+    } from "@lightheart/ui/svelte";
     import { Icon, Plus, XMark, Key, ArrowPath, Trash } from "svelte-hero-icons";
 
     type ApiKey = {

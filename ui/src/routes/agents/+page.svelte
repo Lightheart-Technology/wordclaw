@@ -4,11 +4,7 @@
     import { fetchApi, ApiError } from "$lib/api";
     import { formatDateTime } from "$lib/format";
     import { auth } from "$lib/auth.svelte";
-    import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
-    import Badge from "$lib/components/ui/Badge.svelte";
-    import Button from "$lib/components/ui/Button.svelte";
-    import Input from "$lib/components/ui/Input.svelte";
-    import Surface from "$lib/components/ui/Surface.svelte";
+    import { Badge, Button, Input, LoadingSpinner, Surface } from "@lightheart/ui/svelte";
     import { feedbackStore } from "$lib/ui-feedback.svelte";
     import { Icon, CpuChip, Plus, Trash, XMark } from "svelte-hero-icons";
 

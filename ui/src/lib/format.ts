@@ -7,7 +7,7 @@
  * @see RFC 0033 Appendix A.1
  */
 
-import type { BadgeVariant } from "$lib/types";
+import type { BadgeVariant } from "@lightheart/ui";
 
 /* ------------------------------------------------------------------ */
 /*  Date / time                                                       */
