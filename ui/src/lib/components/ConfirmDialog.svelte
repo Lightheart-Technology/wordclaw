@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { ApiError } from "$lib/api";
     import { feedbackStore } from "$lib/ui-feedback.svelte";
 
     let isSubmitting = $state(false);
@@ -48,20 +49,22 @@
     }
 
     async function handleConfirm() {
-        if (!feedbackStore.confirmRequest) return;
+        const request = feedbackStore.confirmRequest;
+        if (!request || isSubmitting) return;
 
         isSubmitting = true;
         try {
-            await feedbackStore.confirmRequest.onConfirm();
-            feedbackStore.closeConfirm();
+            await request.onConfirm();
         } catch (err) {
             feedbackStore.pushToast({
                 severity: "error",
-                title: "Action Failed",
+                title: request.failureTitle ?? "Action Failed",
                 message: err instanceof Error ? err.message : String(err),
+                code: err instanceof ApiError ? err.code : undefined,
+                remediation: err instanceof ApiError ? err.remediation : undefined,
             });
-            feedbackStore.closeConfirm();
         } finally {
+            if (feedbackStore.confirmRequest === request) feedbackStore.closeConfirm();
             isSubmitting = false;
         }
     }

@@ -1,5 +1,6 @@
 <script lang="ts">
     import { buildDiffEntries, type DiffEntry } from "$lib/revision-diff";
+    import RevisionPicker from "$lib/components/RevisionPicker.svelte";
     import RevisionValue from "$lib/components/RevisionValue.svelte";
     import { fetchApi, ApiError } from "$lib/api";
     import { formatDate, formatDateTime, formatStatusLabel, resolveStatusBadgeVariant, formatRelativeDate, humanizeFieldName } from "$lib/format";
@@ -1166,6 +1167,7 @@
             ].join("\n"),
             confirmLabel: "Restore snapshot",
             confirmIntent: "danger",
+            failureTitle: "Rollback Failed",
             onConfirm: async () => {
                 rollingBack = true;
 
@@ -1195,16 +1197,6 @@
                         title: "Snapshot restored",
                         message: `Current item restored from snapshot v${version}. The previous live version was preserved in history.`,
                     });
-                } catch (err: any) {
-                    const isApiError = err instanceof ApiError;
-                    feedbackStore.pushToast({
-                        severity: "error",
-                        title: "Rollback Failed",
-                        message: err.message || "An error occurred.",
-                        code: isApiError ? err.code : undefined,
-                        remediation: isApiError ? err.remediation : undefined,
-                    });
-                    throw err;
                 } finally {
                     rollingBack = false;
                 }
@@ -2120,27 +2112,13 @@
                                     before rollback.
                                 </p>
                             </div>
-                            {#if versions.length > 0}
+                            {#if selectedDiffVersion}
                                 <div class="w-full sm:w-48">
-                                    <Select
-                                        onchange={(event) => {
-                                            selectedVersionForDiff = Number(
-                                                (
-                                                    event.currentTarget as HTMLSelectElement
-                                                ).value,
-                                            );
-                                        }}
-                                    >
-                                        {#each versions as version}
-                                            <option
-                                                value={version.version}
-                                                selected={selectedDiffVersion?.version ===
-                                                    version.version}
-                                            >
-                                                Version {version.version}
-                                            </option>
-                                        {/each}
-                                    </Select>
+                                    <RevisionPicker
+                                        {versions}
+                                        selected={selectedDiffVersion.version}
+                                        onSelect={(version) => selectedVersionForDiff = version}
+                                    />
                                 </div>
                             {/if}
                         </div>

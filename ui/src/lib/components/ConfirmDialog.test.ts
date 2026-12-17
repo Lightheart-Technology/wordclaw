@@ -1,11 +1,13 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi, afterEach } from "vitest";
+import { ApiError } from "$lib/api";
 import ConfirmDialog from "./ConfirmDialog.svelte";
 import { feedbackStore } from "$lib/ui-feedback.svelte";
 
 describe("ConfirmDialog", () => {
     afterEach(() => {
         feedbackStore.closeConfirm();
+        feedbackStore.toasts = [];
     });
 
     it("does not render when no confirm request is active", () => {
@@ -58,6 +60,30 @@ describe("ConfirmDialog", () => {
             expect(onConfirm).toHaveBeenCalledOnce();
             expect(screen.queryByRole("dialog")).toBeNull();
         });
+    });
+
+    it("reports a rejected restore once and keeps the API recovery instructions", async () => {
+        render(ConfirmDialog);
+        feedbackStore.openConfirm({
+            title: "Restore snapshot",
+            message: "Proceed?",
+            confirmLabel: "Restore",
+            confirmIntent: "danger",
+            failureTitle: "Rollback Failed",
+            onConfirm: async () => {
+                throw new ApiError("Version changed", "VERSION_CONFLICT", "Reload the item.");
+            },
+        });
+
+        await fireEvent.click(await screen.findByText("Restore"));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(feedbackStore.toasts).toMatchObject([{
+            severity: "error",
+            title: "Rollback Failed",
+            message: "Version changed",
+            code: "VERSION_CONFLICT",
+            remediation: "Reload the item.",
+        }]);
     });
 
     it("closes on cancel click", async () => {

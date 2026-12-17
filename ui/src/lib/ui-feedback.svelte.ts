@@ -13,6 +13,7 @@ export interface ConfirmRequest {
     message: string;
     confirmLabel: string;
     confirmIntent: 'danger' | 'primary';
+    failureTitle?: string;
     onConfirm: () => Promise<void>;
 }
 

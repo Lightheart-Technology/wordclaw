@@ -495,6 +495,7 @@
             message: `Are you sure you want to ${decision === "approved" ? "approve" : "reject"} task #${payload.task.id}? This action cannot be undone.`,
             confirmLabel: decision === "approved" ? "Approve" : "Reject",
             confirmIntent: decision === "approved" ? "primary" : "danger",
+            failureTitle: "Operation Failed",
             onConfirm: async () => {
                 processingItem = payload.task.id;
                 try {
@@ -525,16 +526,6 @@
                         title: "Operation Successful",
                         message: `Task #${payload.task.id} has been ${decision}.`,
                     });
-                } catch (err: any) {
-                    const isApiError = err instanceof ApiError;
-                    feedbackStore.pushToast({
-                        severity: "error",
-                        title: "Operation Failed",
-                        message: err.message || `Failed to ${decision} task.`,
-                        code: isApiError ? err.code : undefined,
-                        remediation: isApiError ? err.remediation : undefined,
-                    });
-                    throw err; // bubble up for modal loading state to reset natively via the ConfirmDialog try/catch
                 } finally {
                     processingItem = null;
                 }

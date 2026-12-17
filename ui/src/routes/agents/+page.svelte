@@ -222,26 +222,15 @@
                 `Deleting this provider will make ${providerLabel(type)}-backed draft-generation jobs fail for the current tenant until the credential is configured again.`,
             confirmLabel: "Delete Provider",
             confirmIntent: "danger",
+            failureTitle: "Failed to delete provider",
             onConfirm: async () => {
-                try {
-                    await fetchApi(`/ai/providers/${type}`, { method: "DELETE" });
-                    feedbackStore.pushToast({
-                        severity: "success",
-                        title: "Provider deleted",
-                        message: `The ${providerLabel(type)} credential was removed for the current tenant.`,
-                    });
-                    await loadProvisioning();
-                } catch (err: any) {
-                    const isApiError = err instanceof ApiError;
-                    feedbackStore.pushToast({
-                        severity: "error",
-                        title: "Failed to delete provider",
-                        message: err.message || "An error occurred.",
-                        code: isApiError ? err.code : undefined,
-                        remediation: isApiError ? err.remediation : undefined,
-                    });
-                    throw err;
-                }
+                await fetchApi(`/ai/providers/${type}`, { method: "DELETE" });
+                feedbackStore.pushToast({
+                    severity: "success",
+                    title: "Provider deleted",
+                    message: `The ${providerLabel(type)} credential was removed for the current tenant.`,
+                });
+                await loadProvisioning();
             },
         });
     }
@@ -347,26 +336,15 @@
                 `Deleting ${agent.name} will break any forms still referencing ${agent.slug} until they are reconfigured.`,
             confirmLabel: "Delete Agent",
             confirmIntent: "danger",
+            failureTitle: "Failed to delete agent",
             onConfirm: async () => {
-                try {
-                    await fetchApi(`/workforce/agents/${agent.id}`, { method: "DELETE" });
-                    feedbackStore.pushToast({
-                        severity: "success",
-                        title: "Agent deleted",
-                        message: `${agent.name} was removed from the tenant workforce.`,
-                    });
-                    await loadProvisioning();
-                } catch (err: any) {
-                    const isApiError = err instanceof ApiError;
-                    feedbackStore.pushToast({
-                        severity: "error",
-                        title: "Failed to delete agent",
-                        message: err.message || "An error occurred.",
-                        code: isApiError ? err.code : undefined,
-                        remediation: isApiError ? err.remediation : undefined,
-                    });
-                    throw err;
-                }
+                await fetchApi(`/workforce/agents/${agent.id}`, { method: "DELETE" });
+                feedbackStore.pushToast({
+                    severity: "success",
+                    title: "Agent deleted",
+                    message: `${agent.name} was removed from the tenant workforce.`,
+                });
+                await loadProvisioning();
             },
         });
     }

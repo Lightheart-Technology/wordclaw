@@ -380,26 +380,15 @@
                 `Deleting ${agent.name} will break any forms still referencing ${agent.slug} until they are reconfigured.`,
             confirmLabel: "Delete Agent",
             confirmIntent: "danger",
+            failureTitle: "Failed to delete agent",
             onConfirm: async () => {
-                try {
-                    await fetchApi(`/workforce/agents/${agent.id}`, { method: "DELETE" });
-                    feedbackStore.pushToast({
-                        severity: "success",
-                        title: "Agent deleted",
-                        message: `${agent.name} was removed from the tenant workforce.`,
-                    });
-                    await loadKeys();
-                } catch (err: any) {
-                    const isApiError = err instanceof ApiError;
-                    feedbackStore.pushToast({
-                        severity: "error",
-                        title: "Failed to delete agent",
-                        message: err.message || "An error occurred.",
-                        code: isApiError ? err.code : undefined,
-                        remediation: isApiError ? err.remediation : undefined,
-                    });
-                    throw err;
-                }
+                await fetchApi(`/workforce/agents/${agent.id}`, { method: "DELETE" });
+                feedbackStore.pushToast({
+                    severity: "success",
+                    title: "Agent deleted",
+                    message: `${agent.name} was removed from the tenant workforce.`,
+                });
+                await loadKeys();
             },
         });
     }
@@ -439,26 +428,15 @@
                 `Deleting this provider will make ${providerLabel(type)}-backed draft-generation jobs fail for the current tenant until the credential is configured again.`,
             confirmLabel: "Delete Provider",
             confirmIntent: "danger",
+            failureTitle: "Failed to delete provider",
             onConfirm: async () => {
-                try {
-                    await fetchApi(`/ai/providers/${type}`, { method: "DELETE" });
-                    feedbackStore.pushToast({
-                        severity: "success",
-                        title: "Provider deleted",
-                        message: `The ${providerLabel(type)} credential was removed for the current tenant.`,
-                    });
-                    await loadKeys();
-                } catch (err: any) {
-                    const isApiError = err instanceof ApiError;
-                    feedbackStore.pushToast({
-                        severity: "error",
-                        title: "Failed to delete provider",
-                        message: err.message || "An error occurred.",
-                        code: isApiError ? err.code : undefined,
-                        remediation: isApiError ? err.remediation : undefined,
-                    });
-                    throw err;
-                }
+                await fetchApi(`/ai/providers/${type}`, { method: "DELETE" });
+                feedbackStore.pushToast({
+                    severity: "success",
+                    title: "Provider deleted",
+                    message: `The ${providerLabel(type)} credential was removed for the current tenant.`,
+                });
+                await loadKeys();
             },
         });
     }
@@ -529,26 +507,15 @@
                 "Are you sure you want to permanently revoke this API key? Any agents using this key will immediately lose access.",
             confirmLabel: "Revoke Key",
             confirmIntent: "danger",
+            failureTitle: "Failed to revoke key",
             onConfirm: async () => {
-                try {
-                    await fetchApi(`/auth/keys/${id}`, { method: "DELETE" });
-                    feedbackStore.pushToast({
-                        severity: "success",
-                        title: "Key Revoked",
-                        message: "The API key was successfully revoked.",
-                    });
-                    await loadKeys();
-                } catch (err: any) {
-                    const isApiError = err instanceof ApiError;
-                    feedbackStore.pushToast({
-                        severity: "error",
-                        title: "Failed to revoke key",
-                        message: err.message || "An error occurred.",
-                        code: isApiError ? err.code : undefined,
-                        remediation: isApiError ? err.remediation : undefined,
-                    });
-                    throw err;
-                }
+                await fetchApi(`/auth/keys/${id}`, { method: "DELETE" });
+                feedbackStore.pushToast({
+                    severity: "success",
+                    title: "Key Revoked",
+                    message: "The API key was successfully revoked.",
+                });
+                await loadKeys();
             },
         });
     }
@@ -560,33 +527,22 @@
                 "Rotating this key will generate a new secret and invalidate the current one. Continue?",
             confirmLabel: "Rotate Key",
             confirmIntent: "primary",
+            failureTitle: "Failed to rotate key",
             onConfirm: async () => {
-                try {
-                    const res = await fetchApi(`/auth/keys/${id}`, {
-                        method: "PUT",
-                    });
-                    revealedCredential = {
-                        name: "Rotated Key",
-                        apiKey: res.data.apiKey,
-                        description: "The previous secret is no longer valid. Store this replacement key securely before closing this dialog.",
-                    };
-                    feedbackStore.pushToast({
-                        severity: "success",
-                        title: "Key Rotated",
-                        message: "A new key secret has been generated.",
-                    });
-                    await loadKeys();
-                } catch (err: any) {
-                    const isApiError = err instanceof ApiError;
-                    feedbackStore.pushToast({
-                        severity: "error",
-                        title: "Failed to rotate key",
-                        message: err.message || "An error occurred.",
-                        code: isApiError ? err.code : undefined,
-                        remediation: isApiError ? err.remediation : undefined,
-                    });
-                    throw err;
-                }
+                const res = await fetchApi(`/auth/keys/${id}`, {
+                    method: "PUT",
+                });
+                revealedCredential = {
+                    name: "Rotated Key",
+                    apiKey: res.data.apiKey,
+                    description: "The previous secret is no longer valid. Store this replacement key securely before closing this dialog.",
+                };
+                feedbackStore.pushToast({
+                    severity: "success",
+                    title: "Key Rotated",
+                    message: "A new key secret has been generated.",
+                });
+                await loadKeys();
             },
         });
     }

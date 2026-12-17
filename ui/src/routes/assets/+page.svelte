@@ -648,21 +648,17 @@
                 "This soft-deletes the asset so it cannot be newly referenced. Existing history is preserved and you can still restore it later.",
             confirmLabel: "Delete asset",
             confirmIntent: "danger",
+            failureTitle: "Failed to delete asset",
             onConfirm: async () => {
-                try {
-                    await fetchApi(`/assets/${asset.id}`, {
-                        method: "DELETE",
-                    });
-                    feedbackStore.pushToast({
-                        severity: "success",
-                        title: "Asset deleted",
-                        message: `${assetLabel(asset)} was moved out of the active catalog.`,
-                    });
-                    await loadAssets();
-                } catch (err) {
-                    showErrorToast("Failed to delete asset", err);
-                    throw err;
-                }
+                await fetchApi(`/assets/${asset.id}`, {
+                    method: "DELETE",
+                });
+                feedbackStore.pushToast({
+                    severity: "success",
+                    title: "Asset deleted",
+                    message: `${assetLabel(asset)} was moved out of the active catalog.`,
+                });
+                await loadAssets();
             },
         });
     }
@@ -674,21 +670,17 @@
                 "This restores the asset to the active catalog so it can be referenced again.",
             confirmLabel: "Restore asset",
             confirmIntent: "primary",
+            failureTitle: "Failed to restore asset",
             onConfirm: async () => {
-                try {
-                    await fetchApi(`/assets/${asset.id}/restore`, {
-                        method: "POST",
-                    });
-                    feedbackStore.pushToast({
-                        severity: "success",
-                        title: "Asset restored",
-                        message: `${assetLabel(asset)} is active again.`,
-                    });
-                    await loadAssets(asset.id);
-                } catch (err) {
-                    showErrorToast("Failed to restore asset", err);
-                    throw err;
-                }
+                await fetchApi(`/assets/${asset.id}/restore`, {
+                    method: "POST",
+                });
+                feedbackStore.pushToast({
+                    severity: "success",
+                    title: "Asset restored",
+                    message: `${assetLabel(asset)} is active again.`,
+                });
+                await loadAssets(asset.id);
             },
         });
     }
@@ -700,21 +692,17 @@
                 "This removes the asset bytes and metadata from storage. Only do this once you are sure historical references are no longer needed.",
             confirmLabel: "Purge permanently",
             confirmIntent: "danger",
+            failureTitle: "Failed to purge asset",
             onConfirm: async () => {
-                try {
-                    const response = await fetchApi(`/assets/${asset.id}/purge`, {
-                        method: "POST",
-                    });
-                    feedbackStore.pushToast({
-                        severity: "success",
-                        title: "Asset purged",
-                        message: `${assetLabel(asset)} was permanently removed. Active refs: ${response.data.referenceSummary.activeReferenceCount}, historical refs: ${response.data.referenceSummary.historicalReferenceCount}.`,
-                    });
-                    await loadAssets();
-                } catch (err) {
-                    showErrorToast("Failed to purge asset", err);
-                    throw err;
-                }
+                const response = await fetchApi(`/assets/${asset.id}/purge`, {
+                    method: "POST",
+                });
+                feedbackStore.pushToast({
+                    severity: "success",
+                    title: "Asset purged",
+                    message: `${assetLabel(asset)} was permanently removed. Active refs: ${response.data.referenceSummary.activeReferenceCount}, historical refs: ${response.data.referenceSummary.historicalReferenceCount}.`,
+                });
+                await loadAssets();
             },
         });
     }
