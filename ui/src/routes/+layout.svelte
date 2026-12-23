@@ -533,15 +533,15 @@
                         class="hidden h-4 w-px bg-slate-200 dark:bg-slate-800 md:block"
                     ></div>
 
-                    <div class="min-w-0 flex-1">
+                    <div class="hidden min-w-0 flex-1 sm:block">
                         <div class="flex min-w-0 items-center gap-2 text-sm">
                             <span
-                                class="hidden truncate text-slate-500 dark:text-slate-400 md:block"
+                                class="hidden truncate text-slate-500 dark:text-slate-400 xl:block"
                             >
                                 {currentViewGroupLabel}
                             </span>
                             <span
-                                class="hidden text-slate-300 dark:text-slate-700 md:block"
+                                class="hidden text-slate-300 dark:text-slate-700 xl:block"
                             >
                                 /
                             </span>
@@ -616,7 +616,7 @@
                                 aria-label="Open user menu"
                                 aria-expanded={showUserMenu}
                             >
-                                <div class="hidden min-w-0 text-right sm:block">
+                                <div class="hidden min-w-0 max-w-44 text-right xl:block">
                                     <div
                                         class="truncate text-[0.82rem] font-medium leading-4 text-slate-800 dark:text-slate-100"
                                     >

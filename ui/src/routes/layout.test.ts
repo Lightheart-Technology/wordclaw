@@ -126,6 +126,7 @@ describe("Root Layout", () => {
         expect(
             screen.getByRole("option", { name: "Beta Media" }),
         ).toBeTruthy();
+        expect(screen.getByLabelText("Select domain").title).toBe("ACME Publishing");
         expect(localStorage.getItem("__wc_domain_id")).toBe("12");
     });
 

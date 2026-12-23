@@ -70,3 +70,34 @@ database automatically when baseline checks fail.
 Run `npm ci`, `npm run build`, `npm run test:coverage` and `npm run test:integration`
 with an isolated PostgreSQL test database. The integration checks verify transaction
 rollback and the ordered journal hashes against the checked-in migrations.
+
+## Lightheart in the supervisor
+
+The supervisor uses the Svelte exports of `@lightheart/ui`, the shared
+`@lightheart/revisions` comparison helpers and `@lightheart/search`. Keep
+these three dependencies pinned in `ui/package.json` and `ui/package-lock.json`.
+Use `npm --prefix ui install --save-exact @lightheart/<name>@<version>` for updates.
+
+- **Approval queue.** Search runs in the browser over the reviews returned by
+  `/review-tasks`. It matches words in titles, summaries, content types and item
+  IDs, ignoring case and accents. Ties keep submission order. Clearing the
+  query restores the queue. No embedding service or API key is required.
+  Filtering the current task out clears the selection. Choose a result or
+  use **j** and **k** outside the search field. **a** and **r** open the same
+  confirmation as the review buttons. A pending revision blocks both paths.
+- **Copy controls.** JSON, newly revealed keys and signed asset links use the
+  shared copy button. Check clipboard denial and switching assets while
+  access is pending. Use synthetic values in tests. Provider configuration
+  responses use `@lightheart/access` to fully mask secrets up to eight characters.
+- **Workflow.** WordClaw uses the shared agent transitions and retry schedule.
+  The application still owns review persistence and checkpoint settlement.
+  Updating the library does not migrate historical checkpoints.
+
+After a clean `npm ci` at the root, run `npm --prefix ui ci`,
+`npm --prefix ui run check`, `npm run test:ui:coverage` and
+`npm --prefix ui run build`. The route tests in `ui/src/routes/approvals`,
+`assets` and `keys` exercise the installed components with simulated API responses.
+For a browser check, open `/ui/approvals` at 320 px and desktop width with
+two synthetic pending reviews. Search for one, select it using Enter, cancel a
+rejection and confirm an approval. Check that only the chosen task was submitted
+and that a long domain name does not push the account menu off screen.

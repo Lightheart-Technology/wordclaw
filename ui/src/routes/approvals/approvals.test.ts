@@ -94,6 +94,102 @@ describe("Approvals Page", () => {
         });
     });
 
+    function renderQueue() {
+        const second = buildTask(3, "", {
+            task: { id: 45, contentItemId: 502 },
+            contentItem: { id: 502, data: JSON.stringify({ title: "Café launch" }) },
+        });
+        vi.mocked(fetchApi).mockImplementation(async (endpoint) => {
+            if (endpoint === "/review-tasks") return { data: [buildTask(2), second] };
+            return { data: [] };
+        });
+        render(ApprovalsPage);
+    }
+
+    it("searches only loaded reviews and never redirects a decision to a newly matched task", async () => {
+        renderQueue();
+        await screen.findByRole("heading", { name: "Implementation Proposal" });
+        expect(screen.getAllByText("2 pending")).toHaveLength(1);
+        const search = screen.getByRole("searchbox", { name: "Search pending reviews" });
+        await fireEvent.input(search, { target: { value: "cafe" } });
+        expect(screen.queryByText("Implementation Proposal")).toBeNull();
+        await fireEvent.keyDown(window, { key: "a" });
+        expect(feedbackStore.openConfirm).not.toHaveBeenCalled();
+        await fireEvent.keyDown(window, { key: "j" });
+        await screen.findByRole("heading", { name: "Café launch" });
+        await fireEvent.input(search, { target: { value: "nonexistent" } });
+        expect(screen.getByText("No matching reviews.")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+        await fireEvent.input(search, { target: { value: "#501" } });
+        expect(screen.getByText("Implementation Proposal")).toBeTruthy();
+        await fireEvent.input(search, { target: { value: "" } });
+        expect(screen.getAllByRole("listitem")).toHaveLength(2);
+        expect(vi.mocked(fetchApi).mock.calls.filter(([url]) => url === "/review-tasks")).toHaveLength(1);
+    });
+
+    it("keeps all matches in queue order for ties and restores the original order when cleared", async () => {
+        const queue = Array.from({ length: 12 }, (_, i) => buildTask(2, "Editorial", {
+            task: { id: 60 - i, contentItemId: 600 - i },
+            contentItem: { id: 600 - i, data: JSON.stringify({ title: "Article " + i }) },
+        }));
+        vi.mocked(fetchApi).mockImplementation(async (endpoint) => ({
+            data: endpoint === "/review-tasks" ? queue : [],
+        }));
+        render(ApprovalsPage);
+        await screen.findByRole("heading", { name: "Article 0" });
+        const search = screen.getByRole("searchbox", { name: "Search pending reviews" });
+        const matches = () => screen.getAllByRole("button", { name: /^Review Article/ });
+        await fireEvent.input(search, { target: { value: "article 11" } });
+        expect(matches()[0].getAttribute("aria-label")).toContain("Article 11");
+        for (const value of ["article", ""]) {
+            await fireEvent.input(search, { target: { value } });
+            expect(matches()).toHaveLength(12);
+            expect(matches()[0].getAttribute("aria-label")).toContain("Article 0");
+        }
+    });
+
+    it.each([
+        ["Approve", "approved", "primary"],
+        ["Reject", "rejected", "danger"],
+    ])("confirms %s and submits only the selected task with its reason", async (label, decision, intent) => {
+        renderQueue();
+        await screen.findByRole("heading", { name: "Implementation Proposal" });
+        await fireEvent.input(screen.getByLabelText("Decision Reason"), { target: { value: "  Editorial review  " } });
+        await fireEvent.click(screen.getByRole("button", { name: label }));
+        const [request] = vi.mocked(feedbackStore.openConfirm).mock.calls[0];
+        expect(request).toMatchObject({ confirmLabel: label, confirmIntent: intent });
+        expect(fetchApi).not.toHaveBeenCalledWith("/review-tasks/44/decide", expect.anything());
+        await request.onConfirm();
+        expect(fetchApi).toHaveBeenCalledWith("/review-tasks/44/decide", {
+            method: "POST",
+            body: JSON.stringify({ decision, reason: "Editorial review" }),
+        });
+        await screen.findByRole("heading", { name: "Café launch" });
+        expect(screen.getByLabelText("Decision Reason")).toHaveProperty("value", "");
+    });
+
+    it("locks buttons and keyboard decisions while a revision is pending", async () => {
+        renderQueue();
+        await screen.findByRole("heading", { name: "Implementation Proposal" });
+        let finish!: () => void;
+        const pending = new Promise<void>((resolve) => { finish = resolve; });
+        vi.mocked(fetchApi).mockImplementationOnce(async () => {
+            await pending;
+            throw new Error("Revision unavailable");
+        });
+        await fireEvent.input(screen.getByLabelText("Agent Revision Prompt"), { target: { value: "Shorten" } });
+        await fireEvent.click(screen.getByRole("button", { name: "Revise" }));
+        try {
+            for (const name of ["Approve", "Reject"]) expect(screen.getByRole("button", { name })).toHaveProperty("disabled", true);
+            await fireEvent.keyDown(window, { key: "r" });
+            await fireEvent.keyDown(window, { key: "a" });
+            expect(feedbackStore.openConfirm).not.toHaveBeenCalled();
+        } finally {
+            finish();
+        }
+        await waitFor(() => expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty("disabled", false));
+    });
+
     it("requests an agent revision and reloads the revised task", async () => {
         let queueLoads = 0;
         let commentLoads = 0;

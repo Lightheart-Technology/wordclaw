@@ -39,7 +39,8 @@
 	"dependencies": {
 		"@fastify/static": "^9.0.0",
 		"@lightheart/revisions": "0.1.1",
-		"@lightheart/ui": "0.1.1",
+		"@lightheart/search": "0.1.0",
+		"@lightheart/ui": "0.13.0",
 		"marked": "^17.0.3"
 	}
 }

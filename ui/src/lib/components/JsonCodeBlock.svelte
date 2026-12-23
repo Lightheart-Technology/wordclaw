@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { CopyButton } from "@lightheart/ui/svelte";
     import { formatJson } from "$lib/utils";
 
     let {
@@ -16,10 +17,6 @@
     const display = $derived(
         typeof value === "string" ? formatJson(value) : formatJson(value, 2),
     );
-
-    async function copyValue() {
-        await navigator.clipboard.writeText(display);
-    }
 </script>
 
 <div class={`rounded-md bg-gray-900 overflow-hidden shadow-inner border border-gray-700 ${className}`}>
@@ -29,14 +26,11 @@
         >
             <span>{label || "JSON"}</span>
             {#if copyable}
-                <button
-                    type="button"
-                    class="text-blue-400 hover:text-blue-300"
-                    title="Copy to clipboard"
-                    onclick={copyValue}
-                >
-                    Copy JSON
-                </button>
+                <CopyButton
+                    value={display}
+                    copyLabel="Copy JSON"
+                    onCopy={(text) => navigator.clipboard.writeText(text)}
+                />
             {/if}
         </div>
     {/if}
