@@ -1,3 +1,4 @@
+import { maskSecret } from '@lightheart/access';
 import { and, asc, eq } from 'drizzle-orm';
 
 import { db } from '../db/index.js';
@@ -93,14 +94,7 @@ function normalizeSettings(value: unknown): Record<string, unknown> {
     return value;
 }
 
-export function maskSecret(secret: string): string {
-    const normalized = secret.trim();
-    if (normalized.length <= 8) {
-        return `${normalized.slice(0, 2)}...${normalized.slice(-2)}`;
-    }
-
-    return `${normalized.slice(0, 4)}...${normalized.slice(-4)}`;
-}
+export { maskSecret };
 
 function serializeConfig(row: AiProviderConfigRecord): AiProviderConfigSummary {
     return {

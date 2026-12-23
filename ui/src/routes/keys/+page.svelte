@@ -7,6 +7,7 @@
     import {
         Badge,
         Button,
+        CopyButton,
         DataTable,
         Input,
         LoadingSpinner,
@@ -659,13 +660,11 @@
                 </div>
             {/if}
             <div class="mt-6 flex justify-end gap-3">
-                <Button
-                    onclick={() => {
-                        navigator.clipboard.writeText(revealedCredential!.apiKey);
-                    }}
-                >
-                    Copy to Clipboard
-                </Button>
+                <CopyButton
+                    value={revealedCredential.apiKey}
+                    copyLabel="Copy to Clipboard"
+                    onCopy={(text) => navigator.clipboard.writeText(text)}
+                />
                 <Button
                     variant="secondary"
                     onclick={() => (revealedCredential = null)}

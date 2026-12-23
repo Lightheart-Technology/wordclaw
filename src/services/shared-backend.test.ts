@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import * as access from '@lightheart/access';
 import * as workflow from '@lightheart/workflow';
 import { compileSchemaManifest as compileGeneric } from '@lightheart/content-schema';
+import { maskSecret } from './ai-provider-config.js';
 import { hashApiKey } from './api-key.js';
 import { resolveAgentRunTransition } from './agent-runs.js';
 import { decodeContentItemsCursor, encodeContentItemsCursor } from './content-item.service.js';
@@ -29,6 +30,7 @@ describe('shared package adapters', () => {
     });
 
     it('uses the same authentication and workflow primitives', () => {
+        expect(maskSecret).toBe(access.maskSecret);
         expect(hashApiKey).toBe(access.hashApiKey);
         expect(resolveAgentRunTransition).toBe(workflow.resolveAgentRunTransition);
     });

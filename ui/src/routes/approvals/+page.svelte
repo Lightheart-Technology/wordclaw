@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { hybridSearch } from "@lightheart/search";
     import { buildDiffEntries, type DiffEntry } from "@lightheart/revisions";
     import RevisionValue from "$lib/components/RevisionValue.svelte";
     import { fetchApi, ApiError } from "$lib/api";
@@ -20,7 +21,9 @@
         Badge,
         Button,
         ErrorBanner,
+        Input,
         LoadingSpinner,
+        ReviewActions,
         Surface,
         Textarea,
     } from "@lightheart/ui/svelte";
@@ -32,7 +35,6 @@
         ArrowPath,
         CheckCircle,
         ChevronLeft,
-        Check,
         Eye,
     } from "svelte-hero-icons";
 
@@ -150,13 +152,35 @@
     let revisionContextError = $state<string | null>(null);
     let externalFeedbackContextError = $state<string | null>(null);
     let revisionContextRequestId = 0;
+    let query = $state("");
+    let visibleTasks = $derived.by(() => {
+        if (!query.trim() || !pendingTasks.length) return pendingTasks;
+
+        const candidates = pendingTasks.map((payload, index) => ({
+            id: String(payload.task.id),
+            revision: payload.contentItem.version,
+            text: [
+                resolveTaskLabel(payload),
+                resolveTaskExcerpt(payload),
+                payload.contentType.name,
+                payload.contentItem.id,
+            ].join(" "),
+            index,
+            payload,
+        }));
+        // Keep submission order for equally relevant matches. Never search outside the loaded queue.
+        return hybridSearch(query, candidates, [], { semanticWeight: 0, limit: candidates.length })
+            .sort((a, b) => b.score - a.score || a.document.index - b.document.index)
+            .map(({ document }) => document.payload);
+    });
+    let busy = $derived(processingItem !== null || revisingItem !== null);
     let selectedTaskQueueIndex = $derived.by(() => {
         const selectedTaskId = selectedTask?.task.id;
         if (selectedTaskId === undefined) {
             return -1;
         }
 
-        return pendingTasks.findIndex(
+        return visibleTasks.findIndex(
             (payload) => payload.task.id === selectedTaskId,
         );
     });
@@ -179,6 +203,7 @@
         const payload = selectedTask;
 
         if (!payload) {
+            revisionContextRequestId += 1;
             selectedTaskVersions = [];
             selectedTaskComments = [];
             selectedTaskFeedbackEvents = [];
@@ -398,15 +423,8 @@
         error = null;
         try {
             const res = await fetchApi("/review-tasks");
-            const nextTasks = res.data as ReviewTaskPayload[];
-            const selectedTaskId = selectedTask?.task.id ?? null;
-            pendingTasks = nextTasks;
-            selectedTask =
-                nextTasks.find(
-                    (payload) => payload.task.id === selectedTaskId,
-                ) ??
-                nextTasks[0] ??
-                null;
+            pendingTasks = res.data as ReviewTaskPayload[];
+            selectVisibleTask();
         } catch (err: any) {
             error = err;
         } finally {
@@ -509,19 +527,10 @@
                         }),
                     });
 
-                    decisionReason = "";
-
-                    const remaining = pendingTasks.filter(
+                    pendingTasks = pendingTasks.filter(
                         (t) => t.task.id !== payload.task.id,
                     );
-                    pendingTasks = remaining;
-                    selectedTask =
-                        remaining.find(
-                            (candidate) =>
-                                candidate.task.id === selectedTask?.task.id,
-                        ) ??
-                        remaining[0] ??
-                        null;
+                    selectVisibleTask();
 
                     feedbackStore.pushToast({
                         severity: "success",
@@ -582,7 +591,19 @@
         }
     }
 
-    function viewTask(payload: ReviewTaskPayload) {
+    function selectVisibleTask() {
+        const current = visibleTasks.find((item) => item.task.id === selectedTask?.task.id);
+        if (current) selectedTask = current;
+        else viewTask(visibleTasks[0] ?? null);
+    }
+
+    function filterQueue(value: string) {
+        query = value;
+        // Never redirect a decision to a different task just because the user typed.
+        if (selectedTask && selectedTaskQueueIndex < 0) viewTask(null);
+    }
+
+    function viewTask(payload: ReviewTaskPayload | null) {
         selectedTask = payload;
         decisionReason = "";
         revisionPrompt = "";
@@ -625,6 +646,8 @@
 
     function handleKeydown(e: KeyboardEvent) {
         if (
+            busy || loading || feedbackStore.confirmRequest || previewPayload ||
+            e.ctrlKey || e.metaKey || e.altKey ||
             e.target instanceof HTMLInputElement ||
             e.target instanceof HTMLTextAreaElement ||
             e.target instanceof HTMLSelectElement
@@ -632,25 +655,14 @@
             return;
         }
 
-        if (e.key === "j") {
-            if (pendingTasks.length > 0) {
-                const idx = selectedTaskQueueIndex;
-                if (idx < pendingTasks.length - 1) {
-                    viewTask(pendingTasks[idx + 1]);
-                } else if (idx === -1) {
-                    viewTask(pendingTasks[0]);
-                }
-            }
-        } else if (e.key === "k") {
-            if (pendingTasks.length > 0) {
-                const idx = selectedTaskQueueIndex;
-                if (idx > 0) {
-                    viewTask(pendingTasks[idx - 1]);
-                }
-            }
-        } else if (e.key === "a" && selectedTask && !processingItem) {
+        const index = selectedTaskQueueIndex;
+        if (e.key === "j" && index + 1 < visibleTasks.length) {
+            viewTask(visibleTasks[index + 1]);
+        } else if (e.key === "k" && index > 0) {
+            viewTask(visibleTasks[index - 1]);
+        } else if (e.key === "a" && selectedTask) {
             void processTask(selectedTask, "approved");
-        } else if (e.key === "r" && selectedTask && !processingItem) {
+        } else if (e.key === "r" && selectedTask) {
             void processTask(selectedTask, "rejected");
         }
     }
@@ -679,14 +691,11 @@
                 Review agent-generated content before it goes live.
             </p>
             {#if !loading}
-                <div
-                    class="mt-1.5 flex items-center gap-2 sm:gap-3 flex-wrap text-[0.7rem] text-slate-400 dark:text-slate-500 sm:hidden md:hidden"
-                >
-                    <Badge variant="muted">{pendingTasks.length} pending</Badge>
-                    {#if oldestTask}
+                {#if oldestTask}
+                    <div class="mt-1.5 sm:hidden">
                         <Badge variant="outline">Oldest {formatRelativeDate(oldestTask.task.createdAt)}</Badge>
-                    {/if}
-                </div>
+                    </div>
+                {/if}
                 <div
                     class="mt-1.5 text-[0.7rem] text-slate-400 dark:text-slate-500 hidden md:block"
                 >
@@ -696,7 +705,7 @@
                 </div>
             {/if}
         </div>
-        <Button variant="outline" onclick={loadData} title="Refresh queue" class="shrink-0">
+        <Button variant="outline" onclick={loadData} disabled={busy || loading} title="Refresh queue" class="shrink-0">
             <Icon src={ArrowPath} class="w-4 h-4 flex-shrink-0" />
             <span class="hidden sm:inline">Refresh</span>
         </Button>
@@ -732,11 +741,20 @@
                             <p
                                 class="mt-1 text-[0.72rem] text-slate-500 dark:text-slate-400"
                             >
-                                Ordered by newest submission
+                                {query.trim() ? "Ordered by relevance" : "Ordered by newest submission"}
                             </p>
                         </div>
-                        <Badge variant="muted">{pendingTasks.length}</Badge>
+                        <Badge variant="muted">{visibleTasks.length}</Badge>
                     </div>
+                    <Input
+                        type="search"
+                        class="mt-3 w-full"
+                        aria-label="Search pending reviews"
+                        placeholder="Search title, summary, type or ID"
+                        value={query}
+                        disabled={busy || loading}
+                        oninput={(event) => filterQueue(event.currentTarget.value)}
+                    />
                 </div>
 
                 <div class="flex-1 overflow-y-auto">
@@ -757,21 +775,30 @@
                                 No items require approval right now.
                             </p>
                         </div>
+                    {:else if visibleTasks.length === 0}
+                        <p role="status" class="p-6 text-sm text-slate-500 dark:text-slate-400">
+                            No matching reviews.
+                        </p>
                     {:else}
                         <ul
                             class="divide-y divide-gray-200/80 dark:divide-gray-700"
                         >
-                            {#each pendingTasks as payload}
+                            {#each visibleTasks as payload (payload.task.id)}
                                 <li>
-                                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                                    <!-- svelte-ignore a11y_no_static_element_interactions -->
                                     <div
-                                        class="w-full border-l-2 px-4 py-3 text-left transition-colors cursor-pointer {selectedTask
+                                        class="relative w-full border-l-2 px-4 py-3 text-left transition-colors cursor-pointer {selectedTask
                                             ?.task.id === payload.task.id
                                             ? 'border-slate-400 bg-slate-50/80 dark:border-slate-500 dark:bg-slate-800/80'
                                             : 'border-transparent hover:bg-slate-50/80 dark:hover:bg-slate-800/50'}"
-                                        onclick={() => viewTask(payload)}
                                     >
+                                        <button
+                                            type="button"
+                                            class="absolute inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-500"
+                                            aria-label="Review {resolveTaskLabel(payload)} (#{payload.contentItem.id})"
+                                            aria-pressed={selectedTask?.task.id === payload.task.id}
+                                            disabled={busy}
+                                            onclick={() => viewTask(payload)}
+                                        ></button>
                                         <div class="flex flex-col sm:flex-row items-stretch sm:items-start justify-between gap-2">
                                             <div class="min-w-0">
                                                 <p
@@ -844,7 +871,7 @@
                                         <!-- View button: always its own row for reliable mobile visibility -->
                                         <div class="mt-2 flex items-center">
                                             <button
-                                                class="ml-auto shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 min-h-[44px] sm:min-h-0 sm:px-2.5 sm:py-1.5 text-xs font-medium text-slate-500 hover:text-slate-700 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition-colors"
+                                                class="relative ml-auto shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 min-h-[44px] sm:min-h-0 sm:px-2.5 sm:py-1.5 text-xs font-medium text-slate-500 hover:text-slate-700 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition-colors"
                                                 title="Preview content"
                                                 aria-label="Preview content for {resolveTaskLabel(payload)}"
                                                 onclick={(e) => openPreview(payload, e)}
@@ -886,7 +913,8 @@
                             <button
                                 class="md:hidden shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-slate-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-slate-800 transition-colors"
                                 aria-label="Back to queue"
-                                onclick={() => (selectedTask = null)}
+                                disabled={busy}
+                                onclick={() => viewTask(null)}
                             >
                                 <Icon
                                     src={ChevronLeft}
@@ -942,41 +970,14 @@
                             >
                         </div>
 
-                        <!-- Row 3: Action buttons - full width on mobile -->
-                        <div class="mt-2.5 flex flex-col sm:flex-row gap-2">
-                            <Button
-                                onclick={() =>
-                                    processTask(selectedTask!, "rejected")}
-                                disabled={processingItem ===
-                                        selectedTask.task.id ||
-                                    revisingItem === selectedTask.task.id}
-                                variant="outline"
-                                class="w-full sm:w-auto"
-                            >
-                                Reject
-                            </Button>
-                            <Button
-                                onclick={() =>
-                                    processTask(selectedTask!, "approved")}
-                                disabled={processingItem ===
-                                        selectedTask.task.id ||
-                                    revisingItem === selectedTask.task.id}
-                                variant="success"
-                                class="w-full sm:w-auto"
-                            >
-                                {#if processingItem === selectedTask.task.id}
-                                    <LoadingSpinner
-                                        size="sm"
-                                        color="white"
-                                    />
-                                {:else}
-                                    <Icon src={Check} class="w-4 h-4" />
-                                {/if}
-                                Approve
-                            </Button>
-                        </div>
+                        <ReviewActions
+                            class="mt-2.5 flex-col items-stretch gap-2 sm:flex-row"
+                            {busy}
+                            disabled={loading}
+                            onReject={() => processTask(selectedTask!, "rejected")}
+                            onApprove={() => processTask(selectedTask!, "approved")}
+                        />
 
-                        <!-- Row 4: Collapsible revision + decision reason -->
                         <details class="mt-2.5">
                             <summary
                                 class="cursor-pointer text-[0.7rem] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 select-none flex items-center gap-1.5"
@@ -1001,11 +1002,7 @@
                                     </div>
                                     <Button
                                         onclick={() => reviseTask(selectedTask!)}
-                                        disabled={revisingItem ===
-                                                selectedTask.task.id ||
-                                            processingItem ===
-                                                selectedTask.task.id ||
-                                            !revisionPrompt.trim()}
+                                        disabled={busy || loading || !revisionPrompt.trim()}
                                         variant="outline"
                                         class="w-full sm:w-auto shrink-0 min-h-[40px]"
                                     >
@@ -1485,7 +1482,7 @@
                                             </div>
                                             <div>
                                                 <dt class="text-[0.65rem] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">Queue</dt>
-                                                <dd class="mt-0.5 text-slate-700 dark:text-slate-300">{selectedTaskQueueIndex >= 0 ? selectedTaskQueueIndex + 1 : 1} of {pendingTasks.length}</dd>
+                                                <dd class="mt-0.5 text-slate-700 dark:text-slate-300">{selectedTaskQueueIndex >= 0 ? selectedTaskQueueIndex + 1 : 1} of {visibleTasks.length}</dd>
                                             </div>
                                             <div>
                                                 <dt class="text-[0.65rem] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">Submitted</dt>
@@ -1583,7 +1580,7 @@
                                             >
                                                 {selectedTaskQueueIndex >= 0
                                                     ? selectedTaskQueueIndex + 1
-                                                    : 1} of {pendingTasks.length}
+                                                    : 1} of {visibleTasks.length}
                                             </dd>
                                         </div>
                                         <div>

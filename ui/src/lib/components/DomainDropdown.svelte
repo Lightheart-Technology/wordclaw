@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { Select } from "@lightheart/ui/svelte";
+
     type DomainOption = {
         id: string;
         label: string;
@@ -33,13 +35,14 @@
     <span class="hidden text-[0.7rem] font-medium uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400 lg:block">
         Domain
     </span>
-    <div class="relative min-w-[11rem]">
-        <select
+    <div class="relative w-[clamp(8rem,45vw,11rem)] sm:w-52">
+        <Select
             value={currentDomain}
             onchange={handleChange}
             disabled={pending || options.length === 0}
             aria-label="Select domain"
-            class="h-9 w-full appearance-none rounded-md border border-slate-200 bg-white px-3 pr-9 text-sm font-medium text-slate-700 shadow-sm transition-colors focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200 disabled:cursor-wait disabled:opacity-70 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 dark:focus:border-slate-500 dark:focus:ring-slate-800 [appearance:none] [-webkit-appearance:none] [-moz-appearance:none] [background-image:none]"
+            title={options.find((option) => option.id === currentDomain)?.label}
+            class="h-9 truncate appearance-none rounded-md pr-9 font-medium text-slate-700 disabled:cursor-wait disabled:opacity-70 dark:bg-slate-950/70 dark:text-slate-100 [background-image:none]"
         >
             {#if options.length === 0}
                 <option value={currentDomain} disabled>Loading domains...</option>
@@ -48,7 +51,7 @@
                     <option value={option.id}>{option.label}</option>
                 {/each}
             {/if}
-        </select>
+        </Select>
         <div class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-400 dark:text-slate-500">
             <svg
                 class="h-4 w-4"

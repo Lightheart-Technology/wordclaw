@@ -32,6 +32,10 @@ describe('ai provider config service', () => {
         expect(maskSecret('sk-test-1234567890')).toBe('sk-t...7890');
     });
 
+    it.each(['', 'x', 'abc', '12345678', '  abc  '])('fully hides short provider credentials (%#)', (secret) => {
+        expect(maskSecret(secret)).toBe('***');
+    });
+
     it('normalizes supported provider types', () => {
         expect(normalizeAiProviderType('anthropic')).toBe('anthropic');
         expect(normalizeAiProviderType('gemini')).toBe('gemini');

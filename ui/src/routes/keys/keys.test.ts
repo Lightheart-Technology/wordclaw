@@ -167,6 +167,15 @@ describe("Keys Page", () => {
         expect(screen.getByText("https://runtime.example.test/mcp")).toBeTruthy();
         expect(screen.getByText("wcak_secret_value")).toBeTruthy();
         expect(localStorage.getItem("__wc_domain_id")).toBe("12");
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        vi.stubGlobal("navigator", { clipboard: { writeText } });
+        try {
+            await fireEvent.click(screen.getByRole("button", { name: "Copy to Clipboard" }));
+            expect(writeText).toHaveBeenCalledWith("wcak_secret_value");
+            await screen.findByText("Copied");
+        } finally {
+            vi.unstubAllGlobals();
+        }
         expect(feedbackStore.pushToast).toHaveBeenCalledWith(expect.objectContaining({
             severity: "success",
             title: "Tenant provisioned",

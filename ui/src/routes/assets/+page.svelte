@@ -7,6 +7,7 @@
     import {
         Badge,
         Button,
+        CopyButton,
         DataTable,
         ErrorBanner,
         Input,
@@ -712,13 +713,15 @@
     async function issueSignedAccess() {
         if (!selectedAsset || selectedAsset.accessMode !== "signed") return;
 
+        const asset = selectedAsset;
         issuingAccess = true;
         try {
-            const response = await fetchApi(`/assets/${selectedAsset.id}/access`, {
+            const response = await fetchApi(`/assets/${asset.id}/access`, {
                 method: "POST",
                 body: JSON.stringify({ ttlSeconds: 300 }),
             });
 
+            if (selectedAsset !== asset) return;
             accessGrant = response.data.access;
             feedbackStore.pushToast({
                 severity: "success",
@@ -733,10 +736,7 @@
         }
     }
 
-    async function copySignedUrl() {
-        const url = accessGrant?.signedUrl;
-        if (!url) return;
-
+    async function copySignedUrl(url: string) {
         await navigator.clipboard.writeText(url);
         feedbackStore.pushToast({
             severity: "success",
@@ -1536,9 +1536,11 @@
                                                 <span>{accessGrant.ttlSeconds}s TTL</span>
                                             </div>
                                             <div class="flex flex-wrap gap-2">
-                                                <Button variant="outline" onclick={copySignedUrl}>
-                                                    Copy signed URL
-                                                </Button>
+                                                <CopyButton
+                                                    value={accessGrant.signedUrl ?? ""}
+                                                    copyLabel="Copy signed URL"
+                                                    onCopy={copySignedUrl}
+                                                />
                                                 <Button variant="outline" onclick={openSelectedAssetContent}>
                                                     Open signed content
                                                 </Button>
