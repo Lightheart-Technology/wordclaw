@@ -1,3 +1,7 @@
+## [1.56.0](https://github.com/Lightheart-Technology/wordclaw/compare/v1.55.0...v1.56.0)
+
+* feat(ui): integrate lightheart review search and shared supervisor controls (#192) ([479a485](https://github.com/Lightheart-Technology/wordclaw/commit/479a485622482a99aedb7fa152eda7502e739c2e))
+
 # [1.55.0](https://github.com/Lightheart-Technology/wordclaw/compare/v1.54.2...v1.55.0) (2026-12-17)
 
 
